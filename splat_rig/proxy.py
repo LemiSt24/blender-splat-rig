@@ -5,16 +5,26 @@ Splats are points without faces, so Blender's automatic weights and the
 weight brush cannot work on them directly. The proxy is a closed mesh built
 from the splat volume; weights painted on it are transferred to the splats.
 
-The volume is a union of spheres, one per splat, with an adaptive radius:
-the splat's own size, but at least the local point spacing, so sparse areas
-close up while dense areas keep narrow gaps (e.g. arms close to the body)
-open. Faint splats are left out; in captured scans they are mostly haze,
-often right in such gaps.
+The shape is a signed distance field of spheres, one per splat, with an
+adaptive radius: the splat's own size, but at least the local point spacing,
+so sparse areas close up while dense areas keep narrow gaps (e.g. arms close
+to the body) open. Faint splats are left out; in captured scans they are
+mostly haze, often right in such gaps.
+
+Splats only cover the surface, so spheres alone give a hollow, lumpy shell;
+where the shell has holes, inside and outside connect into a surface full of
+tunnels, which auto-riggers cannot read as a body. The inside is therefore
+filled first: everything a flood from outside cannot reach (on a coarse
+voxel grid) gets filler spheres. A morphological closing (grow, then shrink)
+then fills small holes, smoothing removes the lumps, and leftover cavity
+surfaces are deleted, so the proxy is one clean outer surface.
 """
 
 import bmesh
 import bpy
 import numpy as np
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
 from .export import read_evaluated
 from .nodeutil import Builder, new_geometry_tree, set_modifier_input
@@ -28,7 +38,11 @@ MAX_RADIUS = 0.01  # share of the object size
 MIN_RADIUS = 0.002
 VOXEL = 0.002
 DENSITY_CELL = 0.01
-ADAPTIVITY = 0.3  # Volume to Mesh: fewer faces in flat areas, keeps decimation fast
+CLOSING = 0.004  # share of the object size; holes and tunnels up to twice this close
+FILL_CELL = 0.005  # share of the object size, voxel grid for filling the inside
+FILL_SEAL = 2  # minimum cells the shell is thickened by, so the flood cannot leak through small holes
+SMOOTHING = 6  # iterations of the SDF mean filter
+ADAPTIVITY = 0.3  # Grid to Mesh: fewer faces in flat areas, keeps decimation fast
 
 
 def default_radius(splat):
@@ -45,6 +59,52 @@ def sphere_radii(positions, scales, size, max_radius):
     return np.clip(np.maximum(scales.max(axis=1), spacing), MIN_RADIUS * size, max_radius)
 
 
+def _dilate(grid, cells):
+    out = grid.copy()
+    for axis in range(3):
+        step = out.copy()
+        for shift in range(1, cells + 1):
+            step |= np.roll(out, shift, axis) | np.roll(out, -shift, axis)
+        out = step
+    return out
+
+
+def interior_points(positions, radii, size):
+    """Filler for the hollow inside: centers of voxels enclosed by the splat shell, and their radius."""
+    cell = FILL_CELL * size
+    # Thicken the shell like its spheres do, so the flood cannot leak through the gaps between them.
+    seal = max(FILL_SEAL, int(np.ceil(np.median(radii) / cell)) + 1)
+    pad = seal + 2
+    origin = positions.min(axis=0) - pad * cell
+    index = np.floor((positions - origin) / cell).astype(np.int64)
+    shape = index.max(axis=0) + pad + 1
+    shell = np.zeros(shape, dtype=bool)
+    shell[index[:, 0], index[:, 1], index[:, 2]] = True
+    shell = _dilate(shell, seal)
+
+    outside = np.zeros(shape, dtype=bool)
+    outside[0, :, :] = outside[-1, :, :] = outside[:, 0, :] = True
+    outside[:, -1, :] = outside[:, :, 0] = outside[:, :, -1] = True
+    outside &= ~shell
+    free = ~shell
+    while True:
+        # Grow the outside by one cell in all six directions, but never into the shell.
+        grown = outside.copy()
+        grown[1:] |= outside[:-1]
+        grown[:-1] |= outside[1:]
+        grown[:, 1:] |= outside[:, :-1]
+        grown[:, :-1] |= outside[:, 1:]
+        grown[:, :, 1:] |= outside[:, :, :-1]
+        grown[:, :, :-1] |= outside[:, :, 1:]
+        grown &= free
+        if np.array_equal(grown, outside):
+            break
+        outside = grown
+    inside = np.argwhere(free & ~outside)
+    # Reach back to the shell points, so no thin cavity stays between filler and shell.
+    return origin + (inside + 0.5) * cell, (seal + 0.5) * cell
+
+
 def _volume_mesh(context, splat, max_radius):
     data = read_evaluated(context, splat)
     size = max(splat.dimensions)
@@ -53,6 +113,10 @@ def _volume_mesh(context, splat, max_radius):
         keep[:] = True  # mostly faint splats: better keep all than lose the shape
     positions = data.position[keep]
     radii = sphere_radii(positions, data.scale[keep], size, max_radius)
+    filler, filler_radius = interior_points(positions, radii, size)
+    if len(filler):
+        positions = np.vstack([positions, filler])
+        radii = np.concatenate([radii, np.full(len(filler), filler_radius)])
 
     points = bpy.data.meshes.new("SplatRig Proxy Points")
     points.vertices.add(len(positions))
@@ -66,12 +130,15 @@ def _volume_mesh(context, splat, max_radius):
         "GeometryNodeMeshToPoints",
         {"Mesh": info.outputs["Geometry"], "Radius": b.named_attribute("proxy_radius", "FLOAT")},
     ).outputs[0]
-    volume = b.node(
-        "GeometryNodePointsToVolume",
-        {"Points": spheres, "Resolution Mode": "Size", "Voxel Size": VOXEL * size,
-         "Radius": b.node("GeometryNodeInputRadius").outputs[0]},
-    )
-    mesh = b.node("GeometryNodeVolumeToMesh", {"Volume": volume.outputs[0], "Adaptivity": ADAPTIVITY})
+    grid = b.node(
+        "GeometryNodePointsToSDFGrid",
+        {"Points": spheres, "Radius": b.node("GeometryNodeInputRadius").outputs[0], "Voxel Size": VOXEL * size},
+    ).outputs[0]
+    # Closing: a negative offset grows the shape, the positive one shrinks it back.
+    grid = b.node("GeometryNodeSDFGridOffset", {"Grid": grid, "Distance": -CLOSING * size}).outputs[0]
+    grid = b.node("GeometryNodeSDFGridOffset", {"Grid": grid, "Distance": CLOSING * size}).outputs[0]
+    grid = b.node("GeometryNodeSDFGridMean", {"Grid": grid, "Width": 1, "Iterations": SMOOTHING}).outputs[0]
+    mesh = b.node("GeometryNodeGridToMesh", {"Grid": grid, "Threshold": 0.0, "Adaptivity": ADAPTIVITY})
     b.link(mesh.outputs[0], b.group_out.inputs["Geometry"])
 
     source = bpy.data.objects.new("SplatRig Proxy Points", points)
@@ -112,11 +179,34 @@ def island_labels(mesh):
         labels = new
 
 
+def _inside(points, tree):
+    """Ray parity test: which points lie inside the closed surface in ``tree``."""
+    direction = Vector((0.0123, 0.0371, 1.0)).normalized()  # skew, to avoid grazing edges
+    result = []
+    for point in points:
+        origin, hits = Vector(point), 0
+        while True:
+            location, _, _, _ = tree.ray_cast(origin + direction * 1e-6, direction)
+            if location is None:
+                break
+            hits += 1
+            origin = location
+        result.append(hits % 2 == 1)
+    return result
+
+
 def _remove_small_islands(mesh):
-    """Delete floater islands, return the number of remaining islands."""
+    """Delete floater islands and cavity surfaces inside the body; return the remaining island count."""
     labels = island_labels(mesh)
     ids, counts = np.unique(labels, return_counts=True)
     keep = set(ids[counts >= MIN_ISLAND_SHARE * len(labels)].tolist())
+    main = ids[counts.argmax()]
+    others = [i for i in keep if i != main]
+    if others:
+        co = [v.co.copy() for v in mesh.vertices]
+        tree = BVHTree.FromPolygons(co, [list(f.vertices) for f in mesh.polygons if labels[f.vertices[0]] == main])
+        probes = [co[int(np.argmax(labels == i))] for i in others]
+        keep -= {i for i, inside in zip(others, _inside(probes, tree)) if inside}
     bm = bmesh.new()
     bm.from_mesh(mesh)
     bm.verts.ensure_lookup_table()
@@ -153,6 +243,7 @@ def build_proxy(context, splat, radius=None):
         proxy.data = decimated
         bpy.data.meshes.remove(mesh)
         decimated.name = proxy.name
+        islands = _remove_small_islands(decimated)
 
     proxy.display_type = "WIRE"
     proxy.hide_render = True

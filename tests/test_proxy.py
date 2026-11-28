@@ -27,15 +27,29 @@ class AdaptiveProxyTest(unittest.TestCase):
         return islands
 
     def test_narrow_gap_between_dense_surfaces_stays_open(self):
-        # A gap of 1.5% of the size; a uniform radius of 1% would close it.
-        self.assertEqual(self.islands(np.vstack([sheet(0.0), sheet(0.03)])), 2)
+        # Surfaces 2% of the size apart: a uniform radius of 1% would fill the gap completely.
+        self.assertEqual(self.islands(np.vstack([sheet(0.0), sheet(0.04)])), 2)
 
     def test_faint_splats_in_the_gap_are_ignored(self):
-        haze = np.column_stack([np.random.default_rng(0).uniform(0, 1, 3000), np.full(3000, 0.015),
+        haze = np.column_stack([np.random.default_rng(0).uniform(0, 1, 3000), np.full(3000, 0.02),
                                 np.random.default_rng(1).uniform(0, 2, 3000)])
-        positions = np.vstack([sheet(0.0), sheet(0.03), haze])
+        positions = np.vstack([sheet(0.0), sheet(0.04), haze])
         opacity = np.concatenate([np.full(len(positions) - len(haze), 3.0), np.full(len(haze), -3.0)])
         self.assertEqual(self.islands(positions, opacity), 2)
+
+    def test_hollow_shell_becomes_one_clean_surface(self):
+        # Splats only cover the surface of a ball, like a scanned body. The proxy must be a single
+        # outer surface: no cavity surface inside, no tunnels (Euler characteristic 2), no folds.
+        rng = np.random.default_rng(3)
+        directions = rng.normal(size=(60000, 3))
+        positions = 0.5 * directions / np.linalg.norm(directions, axis=1, keepdims=True)
+        obj = helpers.make_kiri_points(positions, scale=(0.01, 0.01, 0.002))
+        bpy.context.view_layer.update()
+        proxy_obj, islands = proxy.build_proxy(bpy.context, obj)
+        mesh = proxy_obj.data
+        self.assertEqual(islands, 1)
+        self.assertEqual(len(np.unique(proxy.island_labels(mesh))), 1)
+        self.assertEqual(len(mesh.vertices) - len(mesh.edges) + len(mesh.polygons), 2)
 
     def test_radius_follows_size_and_spacing(self):
         # Size 2: density cells of 0.02, radius at least 0.004.

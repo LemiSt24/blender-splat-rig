@@ -81,9 +81,11 @@ recomputed. **Done Painting** leaves weight paint mode and selects the splat aga
 
 If automatic weights fail for parts of the proxy (thin or sparse scans), those vertices get
 weights by distance to the nearest bones and the add-on reports how many. The proxy adapts to
-the splat: each splat adds a sphere of its own size, larger where splats are sparse, and faint
-haze splats are left out, so limbs close to the body stay separate. *Proxy Radius* caps the
-sphere size; larger values close holes but can glue limbs together.
+the splat: each splat adds a sphere of its own size, larger where splats are sparse, faint haze
+splats are left out, the hollow inside is filled and the surface is closed and smoothed, so the
+result is one clean surface and limbs close to the body stay separate. *Proxy Radius* caps the
+sphere size: lower it (e.g. to 0.5% of the height) for dense scans whose limbs still stick to the
+body, raise it for sparse scans with holes.
 
 ### 5. Export
 
