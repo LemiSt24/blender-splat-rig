@@ -19,7 +19,7 @@ TARGET_VERTICES = 5000
 
 
 def default_radius(splat):
-    return 0.02 * max(splat.dimensions)
+    return 0.01 * max(splat.dimensions)
 
 
 def _volume_mesh(context, splat, radius, voxel_size):

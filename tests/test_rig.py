@@ -48,7 +48,8 @@ class RigWorkflowTest(unittest.TestCase):
         lower.parent = upper
         lower.use_connect = True
         bpy.ops.object.mode_set(mode="OBJECT")
-        self.info = rig.rig_splat(bpy.context, self.splat, self.arm)
+        # The row is sparse (5 cm spacing), so pick a radius that closes the gaps.
+        self.info = rig.rig_splat(bpy.context, self.splat, self.arm, radius=0.04)
 
     def evaluated(self):
         return self.splat.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
