@@ -182,19 +182,89 @@ def armatures_with_action(exclude=None):
             if o.type == "ARMATURE" and o != exclude and o.animation_data and o.animation_data.action]
 
 
-def apply_animation(context, source, target, remove_source=True):
-    """Give ``target`` the action of ``source`` (same bone names, e.g. two Mixamo downloads)."""
+def _bones_parent_first(armature):
+    order, seen = [], set()
+
+    def visit(bone):
+        if bone.name in seen:
+            return
+        if bone.parent is not None:
+            visit(bone.parent)
+        seen.add(bone.name)
+        order.append(bone)
+
+    for bone in armature.data.bones:
+        visit(bone)
+    return order
+
+
+def retarget(context, source, target):
+    """Bake the animation of ``source`` onto ``target`` as a new action and return it.
+
+    Both rigs need the same bone names (e.g. two Mixamo downloads), but their
+    rest poses may differ (A-pose character, T-pose animation). Copying the
+    action would then twist the limbs, because keys are relative to the rest
+    pose. Instead every bone gets the source bone's orientation in armature
+    space; the root also follows the source's motion, scaled by the ratio of
+    the root heights.
+    """
     action = source.animation_data.action
+    start, end = (int(round(f)) for f in action.frame_range)
+    shared = [b for b in _bones_parent_first(target) if b.name in source.data.bones]
+    root = next((b for b in shared if b.parent is None), None)
+    if root is None:
+        raise ValueError("The armatures share no root bone")
+    source_root_rest = source.data.bones[root.name].head_local
+    scale = root.head_local.length / max(source_root_rest.length, 1e-9)
+
+    baked = bpy.data.actions.new(f"{action.name} ({target.name})")
     if target.animation_data is None:
         target.animation_data_create()
-    target.animation_data.action = action
-    slots = getattr(action, "slots", None)
-    if slots and getattr(target.animation_data, "action_slot", None) is None:
-        target.animation_data.action_slot = slots[0]
-    start, end = action.frame_range
-    context.scene.frame_start, context.scene.frame_end = int(start), int(end)
+    target.animation_data.action = baked
+
+    # Splats would be re-skinned for every frame; switch their modifiers off while baking.
+    paused = [m for o in bpy.data.objects for m in o.modifiers
+              if m.type == "NODES" and m.name.startswith("SplatRig") and m.show_viewport]
+    for mod in paused:
+        mod.show_viewport = False
+    scene = context.scene
+    current = scene.frame_current
+    try:
+        for frame in range(start, end + 1):
+            scene.frame_set(frame)
+            pose = {}
+            for bone in shared:
+                source_pose = source.pose.bones[bone.name].matrix
+                rotation = source_pose.to_quaternion().to_matrix().to_4x4()
+                if bone.parent is None or bone.parent.name not in pose:
+                    offset = (source_pose.translation - source_root_rest) * scale
+                    head = bone.head_local + offset
+                    parent_space = bone.matrix_local
+                else:
+                    parent_space = pose[bone.parent.name] @ bone.parent.matrix_local.inverted() @ bone.matrix_local
+                    head = parent_space.translation
+                matrix = Matrix.Translation(head) @ rotation
+                pose[bone.name] = matrix
+                pb = target.pose.bones[bone.name]
+                pb.rotation_mode = "QUATERNION"
+                pb.matrix_basis = parent_space.inverted() @ matrix
+                pb.keyframe_insert("rotation_quaternion", frame=frame, group=bone.name)
+                if bone == root:
+                    pb.keyframe_insert("location", frame=frame, group=bone.name)
+    finally:
+        for mod in paused:
+            mod.show_viewport = True
+        scene.frame_set(current)
+    return baked, start, end
+
+
+def apply_animation(context, source, target, remove_source=True):
+    """Give ``target`` the animation of ``source`` (same bone names, e.g. two Mixamo downloads)."""
+    action, start, end = retarget(context, source, target)
+    context.scene.frame_start, context.scene.frame_end = start, end
     if remove_source:
-        for obj in [source] + [c for c in source.children_recursive]:
+        source_action = source.animation_data.action
+        for obj in [source] + list(source.children_recursive):
             data = obj.data
             bpy.data.objects.remove(obj)
             if data is not None and data.users == 0:
@@ -202,4 +272,7 @@ def apply_animation(context, source, target, remove_source=True):
                     bpy.data.meshes.remove(data)
                 elif isinstance(data, bpy.types.Armature):
                     bpy.data.armatures.remove(data)
+        if source_action.users == 0:
+            bpy.data.actions.remove(source_action)
+    context.scene.frame_set(start)
     return action

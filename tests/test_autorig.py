@@ -150,6 +150,31 @@ class AutoRigRoundTripTest(unittest.TestCase):
         data = self.splat.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
         np.testing.assert_allclose(np.array(data.vertices[40].co), (1.0, 1.0, 0.0), atol=0.03)
 
+    def test_apply_animation_with_different_rest_pose(self):
+        # Like a T-pose animation on an A-pose character: the source's lower bone
+        # points up at rest. Its pose must arrive as the same world direction.
+        armature = self.round_trip(bpy.ops.wm.fbx_import)
+        armature.pose.bones["lower"].rotation_quaternion = (1, 0, 0, 0)
+        source = armature.copy()
+        source.data = armature.data.copy()
+        source.animation_data_clear()
+        bpy.context.scene.collection.objects.link(source)
+        bpy.context.view_layer.objects.active = source
+        bpy.ops.object.mode_set(mode="EDIT")
+        lower = source.data.edit_bones["lower"]
+        up = (source.matrix_world.to_3x3().inverted() @ Vector((0, 0, 1))).normalized() * lower.length
+        lower.use_connect = False
+        lower.tail = lower.head + up
+        bpy.ops.object.mode_set(mode="OBJECT")
+        for frame, degrees in ((1, 0), (10, -90)):
+            turn_bone(source, "lower", (1, 0, 0), degrees)  # up, then turned to +Y
+            source.pose.bones["lower"].keyframe_insert("rotation_quaternion", frame=frame)
+        bpy.context.view_layer.objects.active = self.splat
+        self.assertEqual(bpy.ops.splat_rig.apply_animation(source=source.name), {"FINISHED"})
+        bpy.context.scene.frame_set(10)
+        data = self.splat.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
+        np.testing.assert_allclose(np.array(data.vertices[40].co), (1.0, 1.0, 0.0), atol=0.03)
+
 
 if __name__ == "__main__":
     unittest.main()
