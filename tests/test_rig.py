@@ -77,6 +77,15 @@ class RigWorkflowTests:
             tip = helpers.read(obj.evaluated_get(depsgraph).data, "position", 3)[-1]
             np.testing.assert_allclose(tip, (1.0, 1.0, 0.0), atol=0.02, err_msg=obj.name)
 
+    def test_finish_painting_bakes_and_returns_to_splat(self):
+        proxy_obj = self.splat.splat_rig.proxy
+        self.assertEqual(rig.splat_of_proxy(proxy_obj), self.splat)
+        rig.set_live_weights(self.splat, True)
+        bpy.context.view_layer.objects.active = proxy_obj
+        self.assertEqual(bpy.ops.splat_rig.finish_weights(), {"FINISHED"})
+        self.assertEqual(bpy.context.view_layer.objects.active, self.splat)
+        self.assertFalse(self.splat.modifiers[rig.WEIGHTS_MODIFIER].show_viewport)
+
     def test_update_bones_keeps_rig_working(self):
         rig.update_bones(self.splat)
         rig.set_live_weights(self.splat, True)

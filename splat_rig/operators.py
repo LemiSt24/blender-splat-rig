@@ -162,6 +162,30 @@ class SPLATRIG_OT_edit_weights(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class SPLATRIG_OT_finish_weights(bpy.types.Operator):
+    """Leave weight paint mode, bake the weights and select the splat again"""
+
+    bl_idname = "splat_rig.finish_weights"
+    bl_label = "Done Painting"
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        return rig.splat_of_proxy(context.active_object) is not None
+
+    def execute(self, context):
+        splat = rig.splat_of_proxy(context.active_object)
+        if context.mode != "OBJECT":
+            bpy.ops.object.mode_set(mode="OBJECT")
+        rig.bake_weights(context, splat)
+        for obj in context.selected_objects:
+            obj.select_set(False)
+        splat.splat_rig.proxy.hide_set(True)
+        splat.select_set(True)
+        context.view_layer.objects.active = splat
+        return {"FINISHED"}
+
+
 class SPLATRIG_OT_update_bones(bpy.types.Operator):
     """Rebuild the rig after adding, removing or renaming bones"""
 
@@ -237,6 +261,7 @@ classes = (
     SPLATRIG_OT_export_ply,
     SPLATRIG_OT_rig,
     SPLATRIG_OT_edit_weights,
+    SPLATRIG_OT_finish_weights,
     SPLATRIG_OT_update_bones,
     SPLATRIG_OT_bake_weights,
     SPLATRIG_OT_live_weights,

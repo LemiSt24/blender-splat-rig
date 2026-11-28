@@ -22,6 +22,13 @@ def is_rigged(obj):
     return is_splat(obj) and SKIN_MODIFIER in obj.modifiers
 
 
+def splat_of_proxy(obj):
+    """The rigged splat whose proxy is ``obj``, or None."""
+    if obj is None or obj.type != "MESH":
+        return None
+    return next((o for o in bpy.data.objects if is_splat(o) and o.splat_rig.proxy == obj), None)
+
+
 def _group_names(splat):
     # One pair of groups per splat: the skinning reads bones by index from the
     # splat's own bone frames, so splats must not share a group.
@@ -85,6 +92,8 @@ def rig_splat(context, splat, armature, radius=0.0):
     # Posing is much faster with stored weights; painting switches the live transfer on.
     bake_weights(context, splat)
 
+    # The proxy only matters while painting; Paint Weights shows it again.
+    proxy.hide_set(True)
     for obj in context.selected_objects:
         obj.select_set(False)
     splat.select_set(True)

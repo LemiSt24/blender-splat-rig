@@ -41,6 +41,13 @@ class SPLATRIG_PT_main(bpy.types.Panel):
     def draw(self, context):
         layout = self.layout
         obj = context.active_object
+        painted = rig.splat_of_proxy(obj)
+        if painted is not None:
+            col = layout.column(align=True)
+            col.label(text=f"Weights of {painted.name}", icon="WPAINT_HLT")
+            col.label(text="Ctrl+click a bone to pick it")
+            layout.operator("splat_rig.finish_weights", icon="CHECKMARK")
+            return
         if not rig.is_splat(obj):
             reason = layouts.unsupported_reason(obj)
             if reason:
