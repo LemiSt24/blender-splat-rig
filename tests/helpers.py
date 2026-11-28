@@ -34,26 +34,38 @@ def make_native_row(count=41, length=2.0):
     return obj
 
 
-def make_kiri_row(count=41, length=2.0, seed=0):
+def make_kiri_points(positions, seed=0, name="KiriRow"):
     """Mesh like KIRI 3DGS Render creates: vertices with raw PLY attributes."""
     rng = np.random.default_rng(seed)
-    step = length / (count - 1)
-    positions = np.column_stack([np.arange(count) * step, np.zeros(count), np.zeros(count)])
-    mesh = bpy.data.meshes.new("KiriRow")
-    mesh.from_pydata(positions.tolist(), [], [])
+    count = len(positions)
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(np.asarray(positions, dtype=float).tolist(), [], [])
     # KIRI keeps the raw values: rotations are not normalized, scales are logarithmic.
     quats = rng.normal(size=(count, 4))
     quats *= rng.uniform(0.5, 2.0, size=(count, 1)) / np.linalg.norm(quats, axis=1, keepdims=True)
-    log_scale = np.log(np.column_stack([np.full(count, step * 0.8), np.full(count, step * 0.2), np.full(count, step * 0.3)]))
+    log_scale = np.log(np.tile([0.04, 0.01, 0.015], (count, 1)))
     values = {"opacity": np.full(count, 3.0), "f_dc_0": np.zeros(count), "f_dc_1": np.zeros(count), "f_dc_2": np.zeros(count)}
     values.update({name: quats[:, i] for i, name in enumerate(layouts.KIRI_ROTATION)})
     values.update({name: log_scale[:, i] for i, name in enumerate(layouts.KIRI_SCALE)})
-    for name, column in values.items():
-        mesh.attributes.new(name, "FLOAT", "POINT").data.foreach_set("value", column.astype(np.float32))
-    obj = bpy.data.objects.new("KiriRow", mesh)
+    for attr_name, column in values.items():
+        mesh.attributes.new(attr_name, "FLOAT", "POINT").data.foreach_set("value", column.astype(np.float32))
+    obj = bpy.data.objects.new(name, mesh)
     obj["3DGS_Mesh_Type"] = "vert"
     bpy.context.scene.collection.objects.link(obj)
     return obj
+
+
+def make_kiri_row(count=41, length=2.0, seed=0):
+    step = length / (count - 1)
+    positions = np.column_stack([np.arange(count) * step, np.zeros(count), np.zeros(count)])
+    return make_kiri_points(positions, seed)
+
+
+def make_asymmetric_row():
+    """Row along +X with a side spur near its start, so no turn maps it onto itself."""
+    row = np.column_stack([np.linspace(0.0, 2.0, 41), np.zeros(41), np.zeros(41)])
+    spur = np.column_stack([np.full(9, 0.3), np.linspace(0.05, 0.45, 9), np.zeros(9)])
+    return make_kiri_points(np.vstack([row, spur]))
 
 
 def make_row(layout, **kwargs):

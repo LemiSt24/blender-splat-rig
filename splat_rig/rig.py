@@ -56,14 +56,23 @@ def update_bones(context, splat):
     return bones
 
 
-def rig_splat(context, splat, armature, radius=0.0):
-    """Create proxy, weights and the skin modifier. Returns a dict with info for reporting."""
+def rig_splat(context, splat, armature, radius=0.0, proxy=None):
+    """Create proxy, weights and the skin modifier. Returns a dict with info for reporting.
+
+    ``proxy`` may be a mesh that already has skin weights for ``armature``,
+    e.g. from an auto-rigger; it is then used instead of building one.
+    """
     settings = splat.splat_rig
     settings.armature = armature
 
-    proxy, islands = proxy_mod.build_proxy(context, splat, radius=radius or None)
-    proxy_mod.add_rest_modifier(proxy)
-    fallback = proxy_mod.assign_weights(context, proxy, armature)
+    islands = fallback = 0
+    settings.proxy_owned = proxy is None
+    if proxy is None:
+        proxy, islands = proxy_mod.build_proxy(context, splat, radius=radius or None)
+        proxy_mod.add_rest_modifier(proxy)
+        fallback = proxy_mod.assign_weights(context, proxy, armature)
+    else:
+        proxy_mod.add_rest_modifier(proxy)
     settings.proxy = proxy
 
     world = splat.matrix_world.copy()
@@ -99,11 +108,17 @@ def unrig(splat):
     weights.remove_attributes(splat)
     frames.remove_frames(settings.bone_frames)
     settings.bone_frames = None
-    if settings.proxy is not None:
+    if settings.proxy is not None and settings.proxy_owned:
         mesh = settings.proxy.data
         bpy.data.objects.remove(settings.proxy)
         if mesh.users == 0:
             bpy.data.meshes.remove(mesh)
+    elif settings.proxy is not None:
+        # A mesh from an auto-rigger belongs to the user: keep it, only undo our changes.
+        rest = settings.proxy.modifiers.get(proxy_mod.REST_MODIFIER)
+        if rest is not None:
+            settings.proxy.modifiers.remove(rest)
+        settings.proxy.hide_set(False)
     if splat.parent is not None and splat.parent == settings.armature:
         world = splat.matrix_world.copy()
         splat.parent = None

@@ -1,9 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 import bpy
-from bpy.props import FloatProperty, PointerProperty
+from bpy.props import BoolProperty, FloatProperty, PointerProperty
 
-from . import importer, layouts, rig
+from . import autorig, importer, layouts, rig
 
 
 class SplatRigSettings(bpy.types.PropertyGroup):
@@ -20,6 +20,17 @@ class SplatRigSettings(bpy.types.PropertyGroup):
     bone_frames: PointerProperty(
         name="Bone Frames",
         description="Hidden helper mesh carrying the bone matrices for the skinning",
+        type=bpy.types.Object,
+        poll=lambda self, obj: obj.type == "MESH",
+    )
+    proxy_owned: BoolProperty(
+        name="Proxy Owned",
+        description="The proxy was built by the add-on and is removed with the rig",
+        default=True,
+    )
+    autorig_reference: PointerProperty(
+        name="Auto-Rig Mesh",
+        description="Mesh exported for an external auto-rigger; its result is aligned to it",
         type=bpy.types.Object,
         poll=lambda self, obj: obj.type == "MESH",
     )
@@ -65,7 +76,13 @@ class SPLATRIG_PT_main(bpy.types.Panel):
         if not rig.is_rigged(obj):
             layout.prop(settings, "armature")
             layout.prop(settings, "proxy_radius")
-            layout.operator("splat_rig.rig", icon="ARMATURE_DATA")
+            if settings.armature is not None and autorig.skinned_mesh(settings.armature) is not None:
+                layout.operator("splat_rig.rig_autorig", icon="ARMATURE_DATA")
+            else:
+                layout.operator("splat_rig.rig", icon="ARMATURE_DATA")
+            box = layout.box()
+            box.label(text="No armature yet?", icon="QUESTION")
+            box.operator("splat_rig.export_autorig", icon="EXPORT")
             layout.separator()
             layout.operator("splat_rig.export_ply", icon="EXPORT")
             return
@@ -76,6 +93,8 @@ class SPLATRIG_PT_main(bpy.types.Panel):
         layout.operator("splat_rig.edit_weights", icon="WPAINT_HLT")
 
         layout.operator("splat_rig.update_bones", icon="BONE_DATA")
+        if autorig.armatures_with_action(exclude=settings.armature):
+            layout.operator("splat_rig.apply_animation", icon="ACTION")
         layout.operator("splat_rig.unrig", icon="X")
         layout.separator()
         layout.operator("splat_rig.export_ply", icon="EXPORT")

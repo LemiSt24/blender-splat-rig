@@ -6,7 +6,7 @@ import bpy
 from bpy.props import BoolProperty, CollectionProperty, EnumProperty, StringProperty
 from bpy_extras.io_utils import ExportHelper, ImportHelper
 
-from . import export, importer, live, rig, weights
+from . import autorig, export, importer, live, rig, weights
 
 
 def _active_splat(context):
@@ -131,6 +131,109 @@ class SPLATRIG_OT_rig(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class SPLATRIG_OT_export_autorig(bpy.types.Operator, ExportHelper):
+    """Export a closed mesh of the splat for an auto-rigger such as Mixamo (FBX or OBJ)"""
+
+    bl_idname = "splat_rig.export_autorig"
+    bl_label = "Export for Auto-Rigging"
+
+    filename_ext = ".fbx"
+    filter_glob: StringProperty(default="*.fbx;*.obj", options={"HIDDEN"})
+    check_extension = False
+    facing: EnumProperty(
+        name="Character Faces",
+        description="Where the character looks in Blender; the file is turned to face the front (-Y)",
+        items=(
+            ("-Y", "-Y (Front View)", "Looks at you in the front view (numpad 1)"),
+            ("+X", "+X", ""),
+            ("+Y", "+Y", ""),
+            ("-X", "-X", ""),
+        ),
+        default="-Y",
+    )
+
+    @classmethod
+    def poll(cls, context):
+        splat = _active_splat(context)
+        return splat is not None and not rig.is_rigged(splat)
+
+    def execute(self, context):
+        splat = _active_splat(context)
+        if not self.filepath.lower().endswith((".fbx", ".obj")):
+            self.filepath += ".fbx"
+        reference = autorig.build_reference(context, splat, radius=splat.splat_rig.proxy_radius)
+        autorig.export_reference(context, reference, self.filepath, facing=self.facing)
+        reference.hide_set(True)
+        for obj in context.selected_objects:
+            obj.select_set(False)
+        splat.select_set(True)
+        context.view_layer.objects.active = splat
+        self.report({"INFO"}, f"Exported {os.path.basename(self.filepath)}. Rig it, import the result, then use "
+                              "Rig with Auto-Rig Result")
+        return {"FINISHED"}
+
+
+class SPLATRIG_OT_rig_autorig(bpy.types.Operator):
+    """Align the auto-rigger's armature and mesh to the splat and rig the splat with them"""
+
+    bl_idname = "splat_rig.rig_autorig"
+    bl_label = "Rig with Auto-Rig Result"
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        splat = _active_splat(context)
+        if splat is None or rig.is_rigged(splat) or splat.splat_rig.armature is None:
+            return False
+        return autorig.skinned_mesh(splat.splat_rig.armature) is not None
+
+    def execute(self, context):
+        splat = _active_splat(context)
+        armature = splat.splat_rig.armature
+        mesh, error, size = autorig.align_result(context, splat, armature)
+        info = rig.rig_splat(context, splat, armature, proxy=mesh)
+        msg = f"Rigged with {info['bones']} bones from {armature.name}; alignment error {error / size:.1%} of the height"
+        self.report({"WARNING"} if error > 0.02 * size else {"INFO"}, msg)
+        return {"FINISHED"}
+
+
+def _animation_sources(self, context):
+    splat = _active_splat(context)
+    target = splat.splat_rig.armature if splat is not None else None
+    items = [(o.name, o.name, f"Action {o.animation_data.action.name}")
+             for o in autorig.armatures_with_action(exclude=target)]
+    return items or [("", "None", "")]
+
+
+class SPLATRIG_OT_apply_animation(bpy.types.Operator):
+    """Use the animation of another armature with the same bones, e.g. a second Mixamo download"""
+
+    bl_idname = "splat_rig.apply_animation"
+    bl_label = "Apply Animation From"
+    bl_options = {"REGISTER", "UNDO"}
+
+    source: EnumProperty(name="From", items=_animation_sources)
+    remove_source: BoolProperty(name="Remove Source", description="Delete the source armature afterwards",
+                                default=True)
+
+    @classmethod
+    def poll(cls, context):
+        splat = _active_splat(context)
+        return rig.is_rigged(splat) and bool(autorig.armatures_with_action(exclude=splat.splat_rig.armature))
+
+    def invoke(self, context, event):
+        return context.window_manager.invoke_props_dialog(self)
+
+    def execute(self, context):
+        target = _active_splat(context).splat_rig.armature
+        source = bpy.data.objects.get(self.source)
+        if source is None:
+            return {"CANCELLED"}
+        action = autorig.apply_animation(context, source, target, remove_source=self.remove_source)
+        self.report({"INFO"}, f"{target.name} plays {action.name}")
+        return {"FINISHED"}
+
+
 class SPLATRIG_OT_edit_weights(bpy.types.Operator):
     """Enter weight paint mode on the proxy; Ctrl+click bones to pick a group"""
 
@@ -227,6 +330,9 @@ class SPLATRIG_OT_unrig(bpy.types.Operator):
 classes = (
     SPLATRIG_OT_import_ply,
     SPLATRIG_OT_export_ply,
+    SPLATRIG_OT_export_autorig,
+    SPLATRIG_OT_rig_autorig,
+    SPLATRIG_OT_apply_animation,
     SPLATRIG_OT_rig,
     SPLATRIG_OT_edit_weights,
     SPLATRIG_OT_finish_weights,
