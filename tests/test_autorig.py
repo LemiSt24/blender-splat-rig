@@ -118,6 +118,26 @@ class AutoRigRoundTripTest(unittest.TestCase):
         matrix, error = autorig.align(points, autorig.world_vertices(self.splat.splat_rig.autorig_reference))
         self.assertLess(error, 0.01)
 
+    def test_export_keeps_manual_edits(self):
+        bpy.context.view_layer.objects.active = self.splat
+        self.assertEqual(bpy.ops.splat_rig.edit_autorig(), {"FINISHED"})
+        reference = self.splat.splat_rig.autorig_reference
+        bpy.ops.object.mode_set(mode="OBJECT")
+        # Stand-in for a manual fix: drop the faces of the spur.
+        import bmesh
+        bm = bmesh.new()
+        bm.from_mesh(reference.data)
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.y > 0.15], context="VERTS")
+        bm.to_mesh(reference.data)
+        bm.free()
+        edited = len(reference.data.vertices)
+        path = os.path.join(self.tmp.name, "edited.obj")
+        bpy.context.view_layer.objects.active = self.splat
+        self.assertEqual(bpy.ops.splat_rig.export_autorig(filepath=path, rebuild=False), {"FINISHED"})
+        with open(path) as f:
+            written = sum(1 for line in f if line.startswith("v "))
+        self.assertEqual(written, edited)
+
     def test_obj_export(self):
         path = os.path.join(self.tmp.name, "out.obj")
         self.assertEqual(bpy.ops.splat_rig.export_autorig(filepath=path), {"FINISHED"})

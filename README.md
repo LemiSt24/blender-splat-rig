@@ -62,7 +62,9 @@ can do it, including skin weights, and the add-on brings the result back onto th
    **Apply Animation From** on the rigged splat. The imported armature is removed afterwards.
 
 Auto-riggers work best with a T-pose or A-pose; splats captured in other poses may need manual
-bones instead.
+bones instead. If a hand touches the body in the scan, the exported mesh joins them there and the
+auto-rigger may get the arm wrong: click **Edit Auto-Rig Mesh**, cut the contact apart (delete a
+few faces or use the knife), then export again with *Rebuild Mesh* off.
 
 ### 3. Pose
 
@@ -82,8 +84,9 @@ recomputed. **Done Painting** leaves weight paint mode and selects the splat aga
 If automatic weights fail for parts of the proxy (thin or sparse scans), those vertices get
 weights by distance to the nearest bones and the add-on reports how many. The proxy adapts to
 the splat: each splat adds a sphere of its own size, larger where splats are sparse, faint haze
-splats are left out, the hollow inside is filled and the surface is closed and smoothed, so the
-result is one clean surface and limbs close to the body stay separate. *Proxy Radius* caps the
+splats are left out, the hollow inside is filled, thin bridges are cut, small holes are closed and
+the surface is smoothed, so the result is one clean surface and limbs close to the body stay
+separate. *Proxy Radius* caps the
 sphere size: lower it (e.g. to 0.5% of the height) for dense scans whose limbs still stick to the
 body, raise it for sparse scans with holes.
 

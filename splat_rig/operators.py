@@ -14,6 +14,15 @@ def _active_splat(context):
     return obj if rig.is_splat(obj) else None
 
 
+def _splat_or_its_reference(context):
+    """The active splat, or the splat whose auto-rig mesh is active (while editing it)."""
+    splat = _active_splat(context)
+    if splat is not None:
+        return splat
+    obj = context.active_object
+    return next((o for o in bpy.data.objects if rig.is_splat(o) and o.splat_rig.autorig_reference == obj), None)
+
+
 class SPLATRIG_OT_import_ply(bpy.types.Operator, ImportHelper):
     """Import a Gaussian splat PLY, including SuperSplat variants"""
 
@@ -152,16 +161,36 @@ class SPLATRIG_OT_export_autorig(bpy.types.Operator, ExportHelper):
         default="-Y",
     )
 
+    rebuild: BoolProperty(
+        name="Rebuild Mesh",
+        description="Build the mesh from the splat again; off keeps your edits from Edit Auto-Rig Mesh",
+        default=True,
+    )
+
     @classmethod
     def poll(cls, context):
-        splat = _active_splat(context)
+        splat = _splat_or_its_reference(context)
         return splat is not None and not rig.is_rigged(splat)
 
+    def invoke(self, context, event):
+        reference = _splat_or_its_reference(context).splat_rig.autorig_reference
+        self.rebuild = reference is None or not reference.get(autorig.EDITED, False)
+        return super().invoke(context, event)
+
+    def draw(self, context):
+        layout = self.layout
+        layout.prop(self, "facing")
+        layout.prop(self, "rebuild")
+
     def execute(self, context):
-        splat = _active_splat(context)
+        splat = _splat_or_its_reference(context)
+        if context.mode != "OBJECT":
+            bpy.ops.object.mode_set(mode="OBJECT")
         if not self.filepath.lower().endswith((".fbx", ".obj")):
             self.filepath += ".fbx"
-        reference = autorig.build_reference(context, splat, radius=splat.splat_rig.proxy_radius)
+        reference = splat.splat_rig.autorig_reference
+        if self.rebuild or reference is None:
+            reference = autorig.build_reference(context, splat, radius=splat.splat_rig.proxy_radius)
         autorig.export_reference(context, reference, self.filepath, facing=self.facing)
         reference.hide_set(True)
         for obj in context.selected_objects:
@@ -170,6 +199,24 @@ class SPLATRIG_OT_export_autorig(bpy.types.Operator, ExportHelper):
         context.view_layer.objects.active = splat
         self.report({"INFO"}, f"Exported {os.path.basename(self.filepath)}. Rig it, import the result, then use "
                               "Rig with Auto-Rig Result")
+        return {"FINISHED"}
+
+
+class SPLATRIG_OT_edit_autorig(bpy.types.Operator):
+    """Edit the mesh for the auto-rigger, e.g. cut a hand apart that touches the body in the scan"""
+
+    bl_idname = "splat_rig.edit_autorig"
+    bl_label = "Edit Auto-Rig Mesh"
+    bl_options = {"REGISTER", "UNDO"}
+
+    @classmethod
+    def poll(cls, context):
+        splat = _active_splat(context)
+        return splat is not None and not rig.is_rigged(splat)
+
+    def execute(self, context):
+        autorig.edit_reference(context, _active_splat(context))
+        self.report({"INFO"}, "Separate touching limbs, then Export for Auto-Rigging with Rebuild Mesh off")
         return {"FINISHED"}
 
 
@@ -331,6 +378,7 @@ classes = (
     SPLATRIG_OT_import_ply,
     SPLATRIG_OT_export_ply,
     SPLATRIG_OT_export_autorig,
+    SPLATRIG_OT_edit_autorig,
     SPLATRIG_OT_rig_autorig,
     SPLATRIG_OT_apply_animation,
     SPLATRIG_OT_rig,

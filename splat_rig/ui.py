@@ -53,6 +53,14 @@ class SPLATRIG_PT_main(bpy.types.Panel):
     def draw(self, context):
         layout = self.layout
         obj = context.active_object
+        edited_for = next((o for o in bpy.data.objects
+                           if rig.is_splat(o) and o.splat_rig.autorig_reference == obj), None) if obj else None
+        if edited_for is not None:
+            col = layout.column(align=True)
+            col.label(text=f"Auto-rig mesh of {edited_for.name}", icon="MESH_DATA")
+            col.label(text="Separate limbs that touch the body")
+            layout.operator("splat_rig.export_autorig", icon="EXPORT")
+            return
         painted = rig.splat_of_proxy(obj)
         if painted is not None:
             col = layout.column(align=True)
@@ -84,6 +92,7 @@ class SPLATRIG_PT_main(bpy.types.Panel):
             box = layout.box()
             box.label(text="No armature yet?", icon="QUESTION")
             box.operator("splat_rig.export_autorig", icon="EXPORT")
+            box.operator("splat_rig.edit_autorig", icon="EDITMODE_HLT")
             layout.separator()
             layout.operator("splat_rig.export_ply", icon="EXPORT")
             return

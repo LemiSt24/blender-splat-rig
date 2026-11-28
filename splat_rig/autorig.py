@@ -44,6 +44,27 @@ def build_reference(context, splat, radius=0.0):
 FACING_TURN = {"-Y": 0.0, "+X": -90.0, "+Y": 180.0, "-X": 90.0}  # degrees around Z to face -Y
 
 
+EDITED = "splat_rig_edited"  # custom property: the user changed the reference mesh by hand
+
+
+def edit_reference(context, splat):
+    """Show the reference mesh in edit mode, e.g. to cut limbs apart that touch the body in the scan."""
+    obj = splat.splat_rig.autorig_reference
+    if obj is None:
+        obj = build_reference(context, splat, radius=splat.splat_rig.proxy_radius)
+    if context.mode != "OBJECT":
+        bpy.ops.object.mode_set(mode="OBJECT")
+    obj.hide_set(False)
+    obj.hide_viewport = False
+    for other in context.selected_objects:
+        other.select_set(False)
+    obj.select_set(True)
+    context.view_layer.objects.active = obj
+    obj[EDITED] = True
+    bpy.ops.object.mode_set(mode="EDIT")
+    return obj
+
+
 def export_reference(context, obj, path, facing="-Y"):
     """Write the reference mesh as FBX or OBJ, depending on the file extension.
 
