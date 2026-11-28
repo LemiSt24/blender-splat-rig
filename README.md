@@ -7,8 +7,8 @@ harmonics) turns with the splats.
 
 ![A Gaussian splat walking with an animation from Mixamo](docs/images/walk.gif)
 
-*A Gaussian splat, rigged through Mixamo with this add-on and playing a Mixamo walk cycle,
-rendered in Blender.*
+*A captured Gaussian splat, rigged through Mixamo with this add-on and playing a Mixamo walk
+cycle, rendered in Blender.*
 
 > **Status:** early development. Rigging and PLY export work for Blender's native splats (5.3+)
 > and for KIRI 3DGS Render meshes (5.1+).
@@ -135,12 +135,15 @@ are partly or largely AI-generated and reviewed by a human maintainer.
 
 ## Credits
 
+The splat in the animation is "Man in Body Armor" by Erant
+([superspl.at/scene/5f41af30](https://superspl.at/scene/5f41af30)), licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
 The splat in the screenshots is "Soldier" by Joel Junior
 ([superspl.at/scene/f373b0ca](https://superspl.at/scene/f373b0ca)), licensed under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
-The walk cycle in the animation is "Catwalk Walk Forward HighKnees" from
-[Mixamo](https://www.mixamo.com).
+The walk cycle in the animation is from [Mixamo](https://www.mixamo.com).
 
 ## License
 
