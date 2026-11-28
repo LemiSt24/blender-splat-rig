@@ -90,6 +90,22 @@ class RigWorkflowTests:
         live.stop(self.splat)
         np.testing.assert_allclose(helpers.weight_of(self.splat.data, 1), 1.0, atol=1e-6)
 
+    def test_blender_weight_tools_update_splat(self):
+        before = helpers.weight_of(self.splat.data, 1).copy()
+        bpy.context.view_layer.objects.active = self.splat
+        self.assertEqual(bpy.ops.splat_rig.edit_weights(), {"FINISHED"})
+        bpy.ops.object.vertex_group_smooth(group_select_mode="ALL", factor=1.0, repeat=20)
+        bpy.context.evaluated_depsgraph_get()
+        live.flush()
+        self.assertGreater(np.abs(helpers.weight_of(self.splat.data, 1) - before).max(), 0.01)
+        bpy.ops.object.vertex_group_limit_total(group_select_mode="ALL", limit=1)
+        bpy.context.evaluated_depsgraph_get()
+        live.flush()
+        # One bone per proxy vertex: splats only blend across the faces where the bones meet.
+        upper, lower = helpers.weight_of(self.splat.data, 0), helpers.weight_of(self.splat.data, 1)
+        self.assertGreater(np.mean((upper > 0.99) | (lower > 0.99)), 0.8)
+        bpy.ops.splat_rig.finish_weights()
+
     def test_finish_painting_returns_to_splat(self):
         proxy_obj = self.splat.splat_rig.proxy
         self.assertEqual(rig.splat_of_proxy(proxy_obj), self.splat)
