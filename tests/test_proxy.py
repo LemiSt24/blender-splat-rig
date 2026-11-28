@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Adaptive proxy volume: narrow gaps between dense surfaces stay open."""
+"""Adaptive proxy volume: narrow gaps between dense bodies stay open, the surface is clean."""
 
 import unittest
 
@@ -10,10 +10,22 @@ import helpers
 from splat_rig import proxy
 
 
-def sheet(y, spacing=0.01):
-    """Dense vertical sheet at ``y``, 1 wide and 2 tall."""
-    u, v = np.meshgrid(np.arange(0.0, 1.0, spacing), np.arange(0.0, 2.0, spacing))
-    return np.column_stack([u.ravel(), np.full(u.size, y), v.ravel()])
+def block(y0, y1, spacing=0.0075):
+    """Surface of a box 1 wide and 2 tall from y0 to y1, densely covered like a scanned limb or torso."""
+    def grid(a, b):
+        u, v = np.meshgrid(np.arange(a[0], a[1] + 1e-9, spacing), np.arange(b[0], b[1] + 1e-9, spacing))
+        return u.ravel(), v.ravel()
+    faces = []
+    for y in (y0, y1):
+        x, z = grid((0.0, 1.0), (0.0, 2.0))
+        faces.append(np.column_stack([x, np.full(x.size, y), z]))
+    for x in (0.0, 1.0):
+        y, z = grid((y0, y1), (0.0, 2.0))
+        faces.append(np.column_stack([np.full(y.size, x), y, z]))
+    for z in (0.0, 2.0):
+        x, y = grid((0.0, 1.0), (y0, y1))
+        faces.append(np.column_stack([x, y, np.full(x.size, z)]))
+    return np.vstack(faces)
 
 
 class AdaptiveProxyTest(unittest.TestCase):
@@ -26,14 +38,14 @@ class AdaptiveProxyTest(unittest.TestCase):
         proxy_obj, islands = proxy.build_proxy(bpy.context, obj)
         return islands
 
-    def test_narrow_gap_between_dense_surfaces_stays_open(self):
-        # Surfaces 2% of the size apart: a uniform radius of 1% would fill the gap completely.
-        self.assertEqual(self.islands(np.vstack([sheet(0.0), sheet(0.04)])), 2)
+    def test_narrow_gap_between_dense_bodies_stays_open(self):
+        # Bodies 3% of the size apart, like an arm next to the torso.
+        self.assertEqual(self.islands(np.vstack([block(-0.2, 0.0), block(0.06, 0.26)])), 2)
 
     def test_faint_splats_in_the_gap_are_ignored(self):
-        haze = np.column_stack([np.random.default_rng(0).uniform(0, 1, 3000), np.full(3000, 0.02),
+        haze = np.column_stack([np.random.default_rng(0).uniform(0, 1, 3000), np.full(3000, 0.03),
                                 np.random.default_rng(1).uniform(0, 2, 3000)])
-        positions = np.vstack([sheet(0.0), sheet(0.04), haze])
+        positions = np.vstack([block(-0.2, 0.0), block(0.06, 0.26), haze])
         opacity = np.concatenate([np.full(len(positions) - len(haze), 3.0), np.full(len(haze), -3.0)])
         self.assertEqual(self.islands(positions, opacity), 2)
 

@@ -15,9 +15,10 @@ Splats only cover the surface, so spheres alone give a hollow, lumpy shell;
 where the shell has holes, inside and outside connect into a surface full of
 tunnels, which auto-riggers cannot read as a body. The inside is therefore
 filled first: everything a flood from outside cannot reach (on a coarse
-voxel grid) gets filler spheres. A morphological closing (grow, then shrink)
-then fills small holes, smoothing removes the lumps, and leftover cavity
-surfaces are deleted, so the proxy is one clean outer surface.
+voxel grid) gets filler spheres. A morphological opening (shrink, then
+grow) then cuts thin bridges and stray bits, a closing (grow, then shrink)
+fills small holes and tunnels, smoothing removes the lumps, and leftover
+cavity surfaces are deleted, so the proxy is one clean outer surface.
 """
 
 import bmesh
@@ -38,7 +39,8 @@ MAX_RADIUS = 0.01  # share of the object size
 MIN_RADIUS = 0.002
 VOXEL = 0.002
 DENSITY_CELL = 0.01
-CLOSING = 0.004  # share of the object size; holes and tunnels up to twice this close
+CLOSING = 0.006  # share of the object size; holes and tunnels up to twice this close
+OPENING = 0.004  # share of the object size; bridges thinner than twice this are cut
 FILL_CELL = 0.005  # share of the object size, voxel grid for filling the inside
 FILL_SEAL = 2  # minimum cells the shell is thickened by, so the flood cannot leak through small holes
 SMOOTHING = 6  # iterations of the SDF mean filter
@@ -105,6 +107,18 @@ def interior_points(positions, radii, size):
     return origin + (inside + 0.5) * cell, (seal + 0.5) * cell
 
 
+def _offset(b, grid, distance, voxel):
+    """Grow (positive) or shrink (negative) an SDF grid.
+
+    The SDF only exists in a narrow band around the surface, so larger
+    distances are applied in steps of at most 1.5 voxels.
+    """
+    steps = max(1, int(np.ceil(abs(distance) / (1.5 * voxel))))
+    for _ in range(steps):
+        grid = b.node("GeometryNodeSDFGridOffset", {"Grid": grid, "Distance": distance / steps}).outputs[0]
+    return grid
+
+
 def _volume_mesh(context, splat, max_radius):
     data = read_evaluated(context, splat)
     size = max(splat.dimensions)
@@ -134,9 +148,15 @@ def _volume_mesh(context, splat, max_radius):
         "GeometryNodePointsToSDFGrid",
         {"Points": spheres, "Radius": b.node("GeometryNodeInputRadius").outputs[0], "Voxel Size": VOXEL * size},
     ).outputs[0]
-    # Closing: a negative offset grows the shape, the positive one shrinks it back.
-    grid = b.node("GeometryNodeSDFGridOffset", {"Grid": grid, "Distance": -CLOSING * size}).outputs[0]
-    grid = b.node("GeometryNodeSDFGridOffset", {"Grid": grid, "Distance": CLOSING * size}).outputs[0]
+    voxel = VOXEL * size
+    if OPENING:
+        # Opening: shrink, then grow back; thin bridges and stray bits disappear.
+        grid = _offset(b, grid, -OPENING * size, voxel)
+        grid = _offset(b, grid, OPENING * size, voxel)
+    if CLOSING:
+        # Closing: grow, then shrink back; small holes and tunnels fill up.
+        grid = _offset(b, grid, CLOSING * size, voxel)
+        grid = _offset(b, grid, -CLOSING * size, voxel)
     grid = b.node("GeometryNodeSDFGridMean", {"Grid": grid, "Width": 1, "Iterations": SMOOTHING}).outputs[0]
     mesh = b.node("GeometryNodeGridToMesh", {"Grid": grid, "Threshold": 0.0, "Adaptivity": ADAPTIVITY})
     b.link(mesh.outputs[0], b.group_out.inputs["Geometry"])
