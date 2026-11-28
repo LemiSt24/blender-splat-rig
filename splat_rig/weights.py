@@ -165,6 +165,9 @@ def _largest(weights, count):
 
 def _normalized(index, picked):
     picked = np.where(index >= 0, picked, 0.0)
+    # Strongest first: dual quaternion skinning aligns the other bones to it.
+    order = np.argsort(-picked, axis=1, kind="stable")
+    index, picked = np.take_along_axis(index, order, axis=1), np.take_along_axis(picked, order, axis=1)
     total = picked.sum(axis=1, keepdims=True)
     picked = np.where(total > EPSILON, picked / np.maximum(total, EPSILON), 0.0)
     return np.maximum(index, 0).astype(np.int32), picked.astype(np.float32)

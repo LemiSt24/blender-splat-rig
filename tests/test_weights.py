@@ -31,8 +31,14 @@ class TopInfluencesTest(unittest.TestCase):
 
     def test_fewer_bones_than_slots(self):
         index, weight = weights.top_influences(np.array([[0.2, 0.6]], dtype=np.float32))
-        np.testing.assert_allclose(weight[0], (0.25, 0.75, 0.0, 0.0), atol=1e-6)
-        self.assertEqual(list(index[0, :2]), [0, 1])
+        # Strongest first, empty slots last.
+        np.testing.assert_allclose(weight[0], (0.75, 0.25, 0.0, 0.0), atol=1e-6)
+        self.assertEqual(list(index[0, :2]), [1, 0])
+
+    def test_strongest_first(self):
+        dense = np.random.default_rng(3).uniform(size=(50, 9)).astype(np.float32)
+        _, weight = weights.top_influences(dense)
+        self.assertTrue(np.all(np.diff(weight, axis=1) <= 0))
 
     def test_unweighted_rows_stay_zero(self):
         _, weight = weights.top_influences(np.zeros((3, 6), dtype=np.float32))

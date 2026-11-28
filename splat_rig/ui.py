@@ -34,6 +34,13 @@ class SplatRigSettings(bpy.types.PropertyGroup):
         type=bpy.types.Object,
         poll=lambda self, obj: obj.type == "MESH",
     )
+    preserve_volume: BoolProperty(
+        name="Preserve Volume",
+        description="Blend bone rotations as dual quaternions, so twisted limbs keep their volume "
+                    "(like the Armature modifier option)",
+        default=False,
+        update=lambda self, context: rig.update_skin_group(self.id_data),
+    )
     proxy_radius: FloatProperty(
         name="Proxy Radius",
         description="Largest sphere radius when building the proxy volume; smaller values keep narrow gaps "
@@ -100,6 +107,7 @@ class SPLATRIG_PT_main(bpy.types.Panel):
         col = layout.column(align=True)
         col.label(text=f"Armature: {settings.armature.name if settings.armature else '-'}", icon="ARMATURE_DATA")
         col.label(text=f"Proxy: {settings.proxy.name if settings.proxy else '-'}", icon="MESH_DATA")
+        layout.prop(settings, "preserve_volume")
         layout.operator("splat_rig.edit_weights", icon="WPAINT_HLT")
 
         layout.operator("splat_rig.update_bones", icon="BONE_DATA")

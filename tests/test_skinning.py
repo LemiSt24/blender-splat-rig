@@ -34,6 +34,7 @@ class SkinningTests:
     """Mixin; subclasses set ``layout``."""
 
     layout = None
+    preserve_volume = False
 
     def setUp(self):
         bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -47,7 +48,7 @@ class SkinningTests:
         self.weights = {"upper": 1.0 - t, "lower": t}
         helpers.write_influences(self.splat, [self.weights["upper"], self.weights["lower"]])
 
-        group = skinning.build_skinning_group("SplatSkin", self.layout)
+        group = skinning.build_skinning_group("SplatSkin", self.layout, preserve_volume=self.preserve_volume)
         self.mod = self.splat.modifiers.new("Skin", "NODES")
         self.mod.node_group = group
         self.bone_frames = frames.build_frames(self.splat, self.arm, ["upper", "lower"])
@@ -73,7 +74,9 @@ class SkinningTests:
             group = ref.vertex_groups.new(name=bone)
             for i in range(n):
                 group.add([4 * i + k for k in range(4)], float(w[i]), "REPLACE")
-        ref.modifiers.new("Armature", "ARMATURE").object = self.arm
+        armature_mod = ref.modifiers.new("Armature", "ARMATURE")
+        armature_mod.object = self.arm
+        armature_mod.use_deform_preserve_volume = self.preserve_volume
 
         dg = bpy.context.evaluated_depsgraph_get()
         out = np.array([v.co[:] for v in ref.evaluated_get(dg).data.vertices]).reshape(n, 4, 3)
@@ -117,6 +120,21 @@ class SkinningTests:
         self.arm.pose.bones["lower"].rotation_euler = (math.radians(45), 0, math.radians(60))
         self.check()
 
+    def test_twist(self):
+        # A strong twist of the lower bone around its own axis (the "candy wrapper" case).
+        helpers.pose_twist(self.arm, "lower", 150)
+        self.check()
+
+    def test_scaled_armature_object(self):
+        # FBX imports from Mixamo come with an object scale of 0.01.
+        self.arm.scale = (0.5, 0.5, 0.5)
+        bpy.context.view_layer.update()
+        self.bone_frames = frames.build_frames(self.splat, self.arm, ["upper", "lower"], existing=self.bone_frames)
+        set_modifier_input(self.mod, "Bone Frames", self.bone_frames)
+        helpers.pose_twist(self.arm, "lower", 120)
+        helpers.pose_bend(self.arm, 50)
+        self.check()
+
     def test_armature_object_moved(self):
         self.arm.location = (0.3, -0.2, 0.5)
         self.arm.rotation_euler = (0, 0, math.radians(25))
@@ -142,7 +160,7 @@ class SkinningTests:
 
     def test_sh_turns_with_local_rotation(self):
         coeffs = helpers.set_random_sh(self.splat, self.layout)
-        skinning.build_skinning_group("SplatSkin", self.layout, sh_degree=3)
+        skinning.build_skinning_group("SplatSkin", self.layout, sh_degree=3, preserve_volume=self.preserve_volume)
         # Like rig.update_bones: setting the input again makes Blender rebuild the dependencies.
         set_modifier_input(self.mod, "Bone Frames", self.bone_frames)
         upper = self.arm.pose.bones["upper"]
@@ -170,6 +188,17 @@ class NativeSkinningTest(SkinningTests, unittest.TestCase):
 
 class KiriSkinningTest(SkinningTests, unittest.TestCase):
     layout = layouts.KIRI
+
+
+@helpers.skip_without_native
+class NativeVolumeSkinningTest(SkinningTests, unittest.TestCase):
+    layout = layouts.NATIVE
+    preserve_volume = True
+
+
+class KiriVolumeSkinningTest(SkinningTests, unittest.TestCase):
+    layout = layouts.KIRI
+    preserve_volume = True
 
 
 if __name__ == "__main__":

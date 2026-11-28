@@ -9,7 +9,7 @@ import numpy as np
 
 import helpers
 import splat_rig
-from splat_rig import layouts, live, proxy, rig, skinning, weights
+from splat_rig import frames, layouts, live, proxy, rig, skinning, weights
 
 
 def setUpModule():
@@ -99,6 +99,32 @@ class RigWorkflowTests:
 
     def test_update_bones_keeps_rig_working(self):
         rig.update_bones(bpy.context, self.splat)
+        self.test_pose_bends_splats()
+
+    def joint_volumes(self):
+        """Volume (product of the radii) of the splats shared by both bones, relative to rest."""
+        upper, lower = helpers.weight_of(self.splat.data, 0), helpers.weight_of(self.splat.data, 1)
+        shared = (upper > 0.3) & (lower > 0.3)
+        self.assertGreater(shared.sum(), 0)
+        _, rest = helpers.rotation_scale(self.splat.data, self.layout)
+        _, posed = helpers.rotation_scale(self.evaluated(), self.layout)
+        return np.prod(posed[shared], axis=1) / np.prod(rest[shared], axis=1)
+
+    def test_preserve_volume_keeps_twisted_joint(self):
+        helpers.pose_twist(self.arm, "lower", 180)
+        self.assertLess(self.joint_volumes().min(), 0.5)  # linear blending collapses ("candy wrapper")
+        self.splat.splat_rig.preserve_volume = True
+        self.assertIn("Volume", self.splat.modifiers[rig.SKIN_MODIFIER].node_group.name)
+        np.testing.assert_allclose(self.joint_volumes(), 1.0, atol=0.05)
+        self.splat.splat_rig.preserve_volume = False
+        self.assertLess(self.joint_volumes().min(), 0.5)
+
+    def test_preserve_volume_on_a_rig_without_rest_matrices(self):
+        # Bone frames from before the rest matrices were stored.
+        bone_frames = self.splat.splat_rig.bone_frames
+        bone_frames.data.attributes.remove(bone_frames.data.attributes[frames.REST_ATTRIBUTE])
+        self.splat.splat_rig.preserve_volume = True
+        self.assertIn(frames.REST_ATTRIBUTE, self.splat.splat_rig.bone_frames.data.attributes)
         self.test_pose_bends_splats()
 
     def test_stores_only_the_strongest_influences(self):

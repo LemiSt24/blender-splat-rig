@@ -121,6 +121,13 @@ def pose_bend(arm, degrees=90):
     pb.rotation_euler = (0, 0, math.radians(degrees))
 
 
+def pose_twist(arm, bone, degrees):
+    """Turn a bone around its own axis (local Y)."""
+    pb = arm.pose.bones[bone]
+    pb.rotation_mode = "XYZ"
+    pb.rotation_euler = (0, math.radians(degrees), 0)
+
+
 def set_random_sh(obj, layout, seed=0):
     """Fill degree 3 SH coefficients with random values; returns them as (points, 15, 3)."""
     n = len(obj.data.attributes["position"].data)

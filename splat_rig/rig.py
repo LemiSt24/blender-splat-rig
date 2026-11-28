@@ -31,8 +31,28 @@ def splat_of_proxy(obj):
 def _skin_group(splat):
     """The skinning group fits any armature, so splats of the same kind share it."""
     layout, degree = layouts.detect(splat), layouts.sh_degree(splat)
-    name = skin_group_name(layout, degree)
-    return bpy.data.node_groups.get(name) or build_skinning_group(name, layout, degree)
+    volume = splat.splat_rig.preserve_volume
+    name = skin_group_name(layout, degree, volume)
+    return bpy.data.node_groups.get(name) or build_skinning_group(name, layout, degree, volume)
+
+
+def update_skin_group(splat):
+    """Switch the skin modifier to the group matching the splat's settings, e.g. Preserve Volume."""
+    mod = splat.modifiers.get(SKIN_MODIFIER)
+    if mod is None:
+        return
+    settings = splat.splat_rig
+    frames_obj = settings.bone_frames
+    if frames_obj is not None and frames.REST_ATTRIBUTE not in frames_obj.data.attributes and settings.armature:
+        # Rigged before rest matrices were stored; dual quaternions need them.
+        bones = proxy_mod.deform_bones(settings.armature)
+        settings.bone_frames = frames.build_frames(splat, settings.armature, bones, existing=frames_obj)
+    old = mod.node_group
+    mod.node_group = _skin_group(splat)
+    # Setting the input again also refreshes the dependencies of the node group.
+    set_modifier_input(mod, "Bone Frames", splat.splat_rig.bone_frames)
+    if old is not None and old != mod.node_group and old.users == 0:
+        bpy.data.node_groups.remove(old)
 
 
 def _move_to_top(splat, name):
