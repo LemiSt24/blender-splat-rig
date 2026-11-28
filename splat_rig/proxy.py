@@ -5,11 +5,14 @@ Splats are points without faces, so Blender's automatic weights and the
 weight brush cannot work on them directly. The proxy is a closed mesh built
 from the splat volume; weights painted on it are transferred to the splats.
 
-The shape is a signed distance field of spheres, one per splat, with an
-adaptive radius: the splat's own size, but at least the local point spacing,
-so sparse areas close up while dense areas keep narrow gaps (e.g. arms close
-to the body) open. Faint splats are left out; in captured scans they are
-mostly haze, often right in such gaps.
+The shape is a signed distance field of small spheres. Splats on surfaces are
+flat discs, so each splat contributes its centre and four points along its
+two large axes, with a radius from its thin axis: a sphere of the full splat
+size would thicken the surface and close the gaps next to it. The radius is
+at least the local point spacing, so sparse areas close up while dense areas
+keep narrow gaps (e.g. arms close to the body) open. Faint splats are left
+out; in captured scans they are mostly haze, often right in such gaps. So
+are isolated floaters, splats with almost no neighbours.
 
 Splats only cover the surface, so spheres alone give a hollow, lumpy shell;
 where the shell has holes, inside and outside connect into a surface full of
@@ -27,7 +30,7 @@ import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
-from .export import read_evaluated
+from .export import quat_to_matrix, read_evaluated
 from .nodeutil import Builder, new_geometry_tree, set_modifier_input
 
 REST_ATTRIBUTE = "splat_rig_rest"
@@ -39,6 +42,7 @@ MAX_RADIUS = 0.01  # share of the object size
 MIN_RADIUS = 0.002
 VOXEL = 0.002
 DENSITY_CELL = 0.01
+FLOATER_SHARE = 0.03  # splats with fewer neighbours than this share of the median are floaters
 CLOSING = 0.006  # share of the object size; holes and tunnels up to twice this close
 OPENING = 0.004  # share of the object size; bridges thinner than twice this are cut
 FILL_CELL = 0.005  # share of the object size, voxel grid for filling the inside
@@ -49,6 +53,41 @@ ADAPTIVITY = 0.3  # Grid to Mesh: fewer faces in flat areas, keeps decimation fa
 
 def default_radius(splat):
     return MAX_RADIUS * max(splat.dimensions)
+
+
+def neighbourhood_counts(positions, size):
+    """Points in the 3x3x3 density cells around every point."""
+    keys = np.floor(positions / (DENSITY_CELL * size)).astype(np.int64)
+    unique, inverse, counts = np.unique(keys, axis=0, return_inverse=True, return_counts=True)
+    lookup = {tuple(k): c for k, c in zip(unique.tolist(), counts.tolist())}
+    total = np.zeros(len(unique), dtype=np.int64)
+    for dx in (-1, 0, 1):
+        for dy in (-1, 0, 1):
+            for dz in (-1, 0, 1):
+                shifted = unique + (dx, dy, dz)
+                total += np.array([lookup.get(tuple(k), 0) for k in shifted.tolist()], dtype=np.int64)
+    return total[inverse.ravel()]
+
+
+def floaters(positions, size):
+    """Isolated splats: far fewer neighbours than is typical for this splat."""
+    counts = neighbourhood_counts(positions, size)
+    return counts < FLOATER_SHARE * np.median(counts)
+
+
+def disc_samples(positions, rotations, scales):
+    """Points along each splat's two largest axes, so a flat splat stays flat.
+
+    Returns positions (centre plus one sample each way along both large axes,
+    at one standard deviation) and the matching thin-axis scale per point.
+    """
+    axes = quat_to_matrix(rotations) * scales[:, None, :]  # columns: scaled axes
+    order = np.argsort(scales, axis=1)  # thin, middle, large
+    pick = lambda k: np.take_along_axis(axes, order[:, None, k:k + 1].repeat(3, axis=1), axis=2)[:, :, 0]  # noqa: E731
+    thin = np.take_along_axis(scales, order[:, :1], axis=1)[:, 0]
+    middle, large = pick(1), pick(2)
+    samples = [positions, positions + large, positions - large, positions + middle, positions - middle]
+    return np.vstack(samples), np.tile(thin, len(samples))
 
 
 def sphere_radii(positions, scales, size, max_radius):
@@ -125,8 +164,12 @@ def _volume_mesh(context, splat, max_radius):
     keep = data.alpha >= MIN_ALPHA
     if keep.sum() < 0.05 * len(keep):
         keep[:] = True  # mostly faint splats: better keep all than lose the shape
-    positions = data.position[keep]
-    radii = sphere_radii(positions, data.scale[keep], size, max_radius)
+    positions, scales, rotations = data.position[keep], data.scale[keep], data.rotation[keep]
+    solid = ~floaters(positions, size)
+    positions, scales, rotations = positions[solid], scales[solid], rotations[solid]
+    positions, thin = disc_samples(positions, rotations, scales)
+    scales = np.repeat(thin[:, None], 3, axis=1)
+    radii = sphere_radii(positions, scales, size, max_radius)
     filler, filler_radius = interior_points(positions, radii, size)
     if len(filler):
         positions = np.vstack([positions, filler])
