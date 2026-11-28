@@ -1,0 +1,52 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Adaptive proxy volume: narrow gaps between dense surfaces stay open."""
+
+import unittest
+
+import bpy
+import numpy as np
+
+import helpers
+from splat_rig import proxy
+
+
+def sheet(y, spacing=0.01):
+    """Dense vertical sheet at ``y``, 1 wide and 2 tall."""
+    u, v = np.meshgrid(np.arange(0.0, 1.0, spacing), np.arange(0.0, 2.0, spacing))
+    return np.column_stack([u.ravel(), np.full(u.size, y), v.ravel()])
+
+
+class AdaptiveProxyTest(unittest.TestCase):
+    def setUp(self):
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+
+    def islands(self, positions, opacity=3.0):
+        obj = helpers.make_kiri_points(positions, scale=(0.005, 0.005, 0.001), opacity=opacity)
+        bpy.context.view_layer.update()
+        proxy_obj, islands = proxy.build_proxy(bpy.context, obj)
+        return islands
+
+    def test_narrow_gap_between_dense_surfaces_stays_open(self):
+        # A gap of 1.5% of the size; a uniform radius of 1% would close it.
+        self.assertEqual(self.islands(np.vstack([sheet(0.0), sheet(0.03)])), 2)
+
+    def test_faint_splats_in_the_gap_are_ignored(self):
+        haze = np.column_stack([np.random.default_rng(0).uniform(0, 1, 3000), np.full(3000, 0.015),
+                                np.random.default_rng(1).uniform(0, 2, 3000)])
+        positions = np.vstack([sheet(0.0), sheet(0.03), haze])
+        opacity = np.concatenate([np.full(len(positions) - len(haze), 3.0), np.full(len(haze), -3.0)])
+        self.assertEqual(self.islands(positions, opacity), 2)
+
+    def test_radius_follows_size_and_spacing(self):
+        # Size 2: density cells of 0.02, radius at least 0.004.
+        cluster = np.random.default_rng(0).uniform(0.0, 0.0199, size=(100, 3))  # one cell, dense
+        positions = np.vstack([cluster, [[1.0, 1.0, 1.0]]])
+        scales = np.full((101, 3), 0.0005)
+        scales[0] = (0.03, 0.01, 0.01)
+        radii = proxy.sphere_radii(positions, scales, size=2.0, max_radius=0.1)
+        self.assertAlmostEqual(radii[0], 0.03)  # a large splat keeps its own size
+        self.assertAlmostEqual(radii[1], 0.004)  # small and dense: the minimum radius
+        self.assertAlmostEqual(radii[100], 0.02)  # alone in its cell: the local spacing
+
+if __name__ == "__main__":
+    unittest.main()

@@ -36,7 +36,8 @@ class SplatRigSettings(bpy.types.PropertyGroup):
     )
     proxy_radius: FloatProperty(
         name="Proxy Radius",
-        description="Radius around each splat when building the proxy volume; 0 picks 1% of the object size",
+        description="Largest sphere radius when building the proxy volume; smaller values keep narrow gaps "
+                    "open, larger ones close holes. 0 picks 1% of the object size",
         default=0.0,
         min=0.0,
         subtype="DISTANCE",

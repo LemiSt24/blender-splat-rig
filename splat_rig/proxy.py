@@ -4,43 +4,77 @@
 Splats are points without faces, so Blender's automatic weights and the
 weight brush cannot work on them directly. The proxy is a closed mesh built
 from the splat volume; weights painted on it are transferred to the splats.
+
+The volume is a union of spheres, one per splat, with an adaptive radius:
+the splat's own size, but at least the local point spacing, so sparse areas
+close up while dense areas keep narrow gaps (e.g. arms close to the body)
+open. Faint splats are left out; in captured scans they are mostly haze,
+often right in such gaps.
 """
 
 import bmesh
 import bpy
 import numpy as np
 
+from .export import read_evaluated
 from .nodeutil import Builder, new_geometry_tree, set_modifier_input
 
 REST_ATTRIBUTE = "splat_rig_rest"
 REST_MODIFIER = "SplatRig Rest"
 MIN_ISLAND_SHARE = 0.01  # islands smaller than this share of vertices are floaters
-TARGET_VERTICES = 5000
+TARGET_VERTICES = 10000
+MIN_ALPHA = 0.15  # fainter splats are left out of the volume
+MAX_RADIUS = 0.01  # share of the object size
+MIN_RADIUS = 0.002
+VOXEL = 0.002
+DENSITY_CELL = 0.01
+ADAPTIVITY = 0.3  # Volume to Mesh: fewer faces in flat areas, keeps decimation fast
 
 
 def default_radius(splat):
-    return 0.01 * max(splat.dimensions)
+    return MAX_RADIUS * max(splat.dimensions)
 
 
-def _volume_mesh(context, splat, radius, voxel_size):
+def sphere_radii(positions, scales, size, max_radius):
+    """Per point radius: splat size, at least the local spacing, clamped."""
+    cell = DENSITY_CELL * size
+    keys = np.floor(positions / cell).astype(np.int64)
+    _, inverse, counts = np.unique(keys, axis=0, return_inverse=True, return_counts=True)
+    # Points on a surface: n points in a cell of side c are about c / sqrt(n) apart.
+    spacing = cell / np.sqrt(counts[inverse.ravel()])
+    return np.clip(np.maximum(scales.max(axis=1), spacing), MIN_RADIUS * size, max_radius)
+
+
+def _volume_mesh(context, splat, max_radius):
+    data = read_evaluated(context, splat)
+    size = max(splat.dimensions)
+    keep = data.alpha >= MIN_ALPHA
+    if keep.sum() < 0.05 * len(keep):
+        keep[:] = True  # mostly faint splats: better keep all than lose the shape
+    positions = data.position[keep]
+    radii = sphere_radii(positions, data.scale[keep], size, max_radius)
+
+    points = bpy.data.meshes.new("SplatRig Proxy Points")
+    points.vertices.add(len(positions))
+    points.vertices.foreach_set("co", positions.astype(np.float32).ravel())
+    points.attributes.new("proxy_radius", "FLOAT", "POINT").data.foreach_set("value", radii.astype(np.float32))
+
     tree = new_geometry_tree("SplatRig Proxy Volume", [("Object", "NodeSocketObject")])
     b = Builder(tree)
     info = b.node("GeometryNodeObjectInfo", {"Object": b.group_in.outputs["Object"]}, transform_space="RELATIVE")
-    # KIRI splats are mesh vertices; native splats are point cloud points.
-    as_points = b.node("GeometryNodeMeshToPoints", {"Mesh": info.outputs["Geometry"]}).outputs[0]
-    points = b.node("GeometryNodeJoinGeometry")
-    b.link(info.outputs["Geometry"], points.inputs[0])
-    b.link(as_points, points.inputs[0])
+    spheres = b.node(
+        "GeometryNodeMeshToPoints",
+        {"Mesh": info.outputs["Geometry"], "Radius": b.named_attribute("proxy_radius", "FLOAT")},
+    ).outputs[0]
     volume = b.node(
         "GeometryNodePointsToVolume",
-        {"Points": points.outputs[0], "Resolution Mode": "Size", "Voxel Size": voxel_size, "Radius": radius},
+        {"Points": spheres, "Resolution Mode": "Size", "Voxel Size": VOXEL * size,
+         "Radius": b.node("GeometryNodeInputRadius").outputs[0]},
     )
-    mesh = b.node("GeometryNodeVolumeToMesh", {"Volume": volume.outputs[0]})
+    mesh = b.node("GeometryNodeVolumeToMesh", {"Volume": volume.outputs[0], "Adaptivity": ADAPTIVITY})
     b.link(mesh.outputs[0], b.group_out.inputs["Geometry"])
 
-    # Read the splat's original data: its own modifiers (e.g. KIRI render
-    # instancing) would otherwise turn every splat into a little mesh.
-    source = bpy.data.objects.new("SplatRig Proxy Source", splat.data)
+    source = bpy.data.objects.new("SplatRig Proxy Points", points)
     helper = bpy.data.objects.new("SplatRig Proxy Helper", bpy.data.meshes.new("SplatRig Proxy Helper"))
     for obj in (source, helper):
         context.scene.collection.objects.link(obj)
@@ -56,6 +90,7 @@ def _volume_mesh(context, splat, radius, voxel_size):
         bpy.data.objects.remove(helper)
         bpy.data.objects.remove(source)
         bpy.data.meshes.remove(helper_mesh)
+        bpy.data.meshes.remove(points)
         bpy.data.node_groups.remove(tree)
 
 
@@ -94,12 +129,13 @@ def _remove_small_islands(mesh):
 def build_proxy(context, splat, radius=None):
     """Create a closed proxy mesh object for ``splat``.
 
+    ``radius`` caps the sphere radius (default: 1% of the object size).
     Returns (proxy_object, island_count). Several islands are fine (e.g. a
     hand held away from the body); a larger radius would merge them, but also
     glue limbs together, so the radius is never grown automatically.
     """
     radius = radius or default_radius(splat)
-    mesh = _volume_mesh(context, splat, radius, radius / 3.0)
+    mesh = _volume_mesh(context, splat, radius)
     islands = _remove_small_islands(mesh)
 
     mesh.name = f"{splat.name} Proxy"

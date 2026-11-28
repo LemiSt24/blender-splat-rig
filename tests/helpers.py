@@ -34,7 +34,7 @@ def make_native_row(count=41, length=2.0):
     return obj
 
 
-def make_kiri_points(positions, seed=0, name="KiriRow"):
+def make_kiri_points(positions, seed=0, name="KiriRow", scale=(0.04, 0.01, 0.015), opacity=3.0):
     """Mesh like KIRI 3DGS Render creates: vertices with raw PLY attributes."""
     rng = np.random.default_rng(seed)
     count = len(positions)
@@ -43,8 +43,8 @@ def make_kiri_points(positions, seed=0, name="KiriRow"):
     # KIRI keeps the raw values: rotations are not normalized, scales are logarithmic.
     quats = rng.normal(size=(count, 4))
     quats *= rng.uniform(0.5, 2.0, size=(count, 1)) / np.linalg.norm(quats, axis=1, keepdims=True)
-    log_scale = np.log(np.tile([0.04, 0.01, 0.015], (count, 1)))
-    values = {"opacity": np.full(count, 3.0), "f_dc_0": np.zeros(count), "f_dc_1": np.zeros(count), "f_dc_2": np.zeros(count)}
+    log_scale = np.log(np.tile(scale, (count, 1)))
+    values = {"opacity": np.broadcast_to(np.asarray(opacity, dtype=float), (count,)).copy(), "f_dc_0": np.zeros(count), "f_dc_1": np.zeros(count), "f_dc_2": np.zeros(count)}
     values.update({name: quats[:, i] for i, name in enumerate(layouts.KIRI_ROTATION)})
     values.update({name: log_scale[:, i] for i, name in enumerate(layouts.KIRI_SCALE)})
     for attr_name, column in values.items():
