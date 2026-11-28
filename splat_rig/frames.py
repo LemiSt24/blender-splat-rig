@@ -68,14 +68,24 @@ def remove_frames(obj):
         bpy.data.meshes.remove(mesh)
 
 
-def skin_matrix(b, frames_geometry, bone_index):
-    """Node socket with the skin matrix of bone ``bone_index``, read from the frames geometry."""
+def matrix_lookup(b, frames_geometry):
+    """Return ``lookup(index_socket) -> matrix socket`` for per splat bone indices.
+
+    Builds one point per bone whose matrix is assembled from that bone's four
+    frame vertices; sampling it by index costs the same for any bone count.
+    """
+    point_count = b.node("GeometryNodeAttributeDomainSize", {"Geometry": frames_geometry}, component="MESH")
+    bone_count = b.math("FLOOR", b.math("DIVIDE", point_count.outputs["Point Count"], VERTICES_PER_BONE))
+    bone_points = b.node("GeometryNodePoints", {"Count": bone_count}).outputs[0]
+
+    index = b.node("GeometryNodeInputIndex").outputs[0]
+    first = b.math("MULTIPLY", index, VERTICES_PER_BONE)
     position = b.node("GeometryNodeInputPosition").outputs[0]
     points = []
     for k in range(VERTICES_PER_BONE):
         points.append(b.node(
             "GeometryNodeSampleIndex",
-            {"Geometry": frames_geometry, "Value": position, "Index": VERTICES_PER_BONE * bone_index + k},
+            {"Geometry": frames_geometry, "Value": position, "Index": b.math("ADD", first, k)},
             data_type="FLOAT_VECTOR", domain="POINT",
         ).outputs[0])
     combine = b.node("FunctionNodeCombineMatrix")
@@ -84,4 +94,12 @@ def skin_matrix(b, frames_geometry, bone_index):
         sep = b.node("ShaderNodeSeparateXYZ", {"Vector": column})
         for row in range(3):
             b.set_input(combine, f"Column {j + 1} Row {row + 1}", sep.outputs[row])
-    return combine.outputs[0]
+
+    def lookup(bone_index):
+        return b.node(
+            "GeometryNodeSampleIndex",
+            {"Geometry": bone_points, "Value": combine.outputs[0], "Index": bone_index},
+            data_type="FLOAT4X4", domain="POINT",
+        ).outputs[0]
+
+    return lookup

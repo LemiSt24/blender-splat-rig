@@ -130,3 +130,46 @@ def read_sh(data, layout):
     return np.stack(
         [np.column_stack([read(data, f"f_rest_{c * 15 + k}") for c in range(3)]) for k in range(15)], axis=1
     )
+
+
+def write_influences(obj, per_bone):
+    """Store weights given per bone (list of arrays, by bone index) as the strongest influences."""
+    from splat_rig import skinning, weights
+
+    index, weight = weights.top_influences(np.column_stack(per_bone).astype(np.float32))
+    for k in range(skinning.INFLUENCES):
+        for name, kind, values in ((skinning.bone_attribute(k), "INT", index[:, k]),
+                                   (skinning.weight_attribute(k), "FLOAT", weight[:, k])):
+            attr = obj.data.attributes.get(name) or obj.data.attributes.new(name, kind, "POINT")
+            attr.data.foreach_set("value", np.ascontiguousarray(values))
+
+
+def weight_of(data, bone_index):
+    """Dense weight of one bone, read back from the stored influences."""
+    from splat_rig import skinning
+
+    total = 0.0
+    for k in range(skinning.INFLUENCES):
+        bones = np.empty(len(data.attributes["position"].data), dtype=np.int32)
+        data.attributes[skinning.bone_attribute(k)].data.foreach_get("value", bones)
+        total = total + np.where(bones == bone_index, read(data, skinning.weight_attribute(k)), 0.0)
+    return total
+
+
+def make_chain_armature(count, length=2.0):
+    """Straight chain of ``count`` connected bones along +X."""
+    arm_data = bpy.data.armatures.new("Chain")
+    arm = bpy.data.objects.new("Chain", arm_data)
+    bpy.context.scene.collection.objects.link(arm)
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.mode_set(mode="EDIT")
+    step = length / count
+    previous = None
+    for i in range(count):
+        bone = arm_data.edit_bones.new(f"b{i:02d}")
+        bone.head, bone.tail = (i * step, 0, 0), ((i + 1) * step, 0, 0)
+        if previous is not None:
+            bone.parent, bone.use_connect = previous, True
+        previous = bone
+    bpy.ops.object.mode_set(mode="OBJECT")
+    return arm

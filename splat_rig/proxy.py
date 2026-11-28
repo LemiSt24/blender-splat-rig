@@ -125,7 +125,7 @@ def build_proxy(context, splat, radius=None):
 
 
 def add_rest_modifier(proxy):
-    """Store undeformed positions so the weight transfer can read the rest shape."""
+    """Store undeformed positions so the splat mapping can read the rest shape."""
     tree = bpy.data.node_groups.get(REST_MODIFIER)
     if tree is None:
         tree = new_geometry_tree(REST_MODIFIER)

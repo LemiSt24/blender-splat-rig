@@ -6,7 +6,7 @@ import bpy
 from bpy.props import BoolProperty, CollectionProperty, EnumProperty, StringProperty
 from bpy_extras.io_utils import ExportHelper, ImportHelper
 
-from . import export, importer, rig
+from . import export, importer, live, rig, weights
 
 
 def _active_splat(context):
@@ -157,13 +157,13 @@ class SPLATRIG_OT_edit_weights(bpy.types.Operator):
         proxy.select_set(True)
         context.view_layer.objects.active = proxy
         if rig.is_rigged(splat):
-            rig.set_live_weights(splat, True)
+            live.start(splat)
         bpy.ops.object.mode_set(mode="WEIGHT_PAINT")
         return {"FINISHED"}
 
 
 class SPLATRIG_OT_finish_weights(bpy.types.Operator):
-    """Leave weight paint mode, bake the weights and select the splat again"""
+    """Leave weight paint mode, update the splat's weights and select it again"""
 
     bl_idname = "splat_rig.finish_weights"
     bl_label = "Done Painting"
@@ -177,7 +177,8 @@ class SPLATRIG_OT_finish_weights(bpy.types.Operator):
         splat = rig.splat_of_proxy(context.active_object)
         if context.mode != "OBJECT":
             bpy.ops.object.mode_set(mode="OBJECT")
-        rig.bake_weights(context, splat)
+        live.stop(splat)
+        weights.compute_weights(splat)
         for obj in context.selected_objects:
             obj.select_set(False)
         splat.splat_rig.proxy.hide_set(True)
@@ -198,41 +199,8 @@ class SPLATRIG_OT_update_bones(bpy.types.Operator):
         return rig.is_rigged(_active_splat(context))
 
     def execute(self, context):
-        bones = rig.update_bones(_active_splat(context))
+        bones = rig.update_bones(context, _active_splat(context))
         self.report({"INFO"}, f"Rig uses {len(bones)} deform bones")
-        return {"FINISHED"}
-
-
-class SPLATRIG_OT_bake_weights(bpy.types.Operator):
-    """Store the weights on the splat and stop the live transfer (faster playback)"""
-
-    bl_idname = "splat_rig.bake_weights"
-    bl_label = "Bake Weights"
-    bl_options = {"REGISTER", "UNDO"}
-
-    @classmethod
-    def poll(cls, context):
-        return rig.is_rigged(_active_splat(context))
-
-    def execute(self, context):
-        count = rig.bake_weights(context, _active_splat(context))
-        self.report({"INFO"}, f"Baked {count} weight attributes")
-        return {"FINISHED"}
-
-
-class SPLATRIG_OT_live_weights(bpy.types.Operator):
-    """Transfer weights from the proxy live again"""
-
-    bl_idname = "splat_rig.live_weights"
-    bl_label = "Live Weights"
-    bl_options = {"REGISTER", "UNDO"}
-
-    @classmethod
-    def poll(cls, context):
-        return rig.is_rigged(_active_splat(context))
-
-    def execute(self, context):
-        rig.set_live_weights(_active_splat(context), True)
         return {"FINISHED"}
 
 
@@ -263,7 +231,5 @@ classes = (
     SPLATRIG_OT_edit_weights,
     SPLATRIG_OT_finish_weights,
     SPLATRIG_OT_update_bones,
-    SPLATRIG_OT_bake_weights,
-    SPLATRIG_OT_live_weights,
     SPLATRIG_OT_unrig,
 )

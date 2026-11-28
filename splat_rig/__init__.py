@@ -5,7 +5,7 @@
 
 import bpy
 
-from . import operators, ui
+from . import live, operators, ui
 
 _classes = ui.classes + operators.classes
 
@@ -16,9 +16,11 @@ def register():
     bpy.types.Object.splat_rig = bpy.props.PointerProperty(type=ui.SplatRigSettings)
     bpy.types.TOPBAR_MT_file_import.append(ui.menu_import)
     bpy.types.TOPBAR_MT_file_export.append(ui.menu_export)
+    live.register()
 
 
 def unregister():
+    live.unregister()
     bpy.types.TOPBAR_MT_file_export.remove(ui.menu_export)
     bpy.types.TOPBAR_MT_file_import.remove(ui.menu_import)
     del bpy.types.Object.splat_rig

@@ -75,12 +75,6 @@ class SPLATRIG_PT_main(bpy.types.Panel):
         col.label(text=f"Proxy: {settings.proxy.name if settings.proxy else '-'}", icon="MESH_DATA")
         layout.operator("splat_rig.edit_weights", icon="WPAINT_HLT")
 
-        live = obj.modifiers[rig.WEIGHTS_MODIFIER].show_viewport
-        row = layout.row(align=True)
-        if live:
-            row.operator("splat_rig.bake_weights", icon="CHECKMARK")
-        else:
-            row.operator("splat_rig.live_weights", icon="FILE_REFRESH")
         layout.operator("splat_rig.update_bones", icon="BONE_DATA")
         layout.operator("splat_rig.unrig", icon="X")
         layout.separator()

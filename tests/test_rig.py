@@ -9,7 +9,7 @@ import numpy as np
 
 import helpers
 import splat_rig
-from splat_rig import layouts, proxy, rig, skinning
+from splat_rig import layouts, live, proxy, rig, skinning, weights
 
 
 def setUpModule():
@@ -49,8 +49,8 @@ class RigWorkflowTests:
 
     def test_weights_follow_bones(self):
         x = self.rest_x()
-        upper = helpers.read(self.splat.data, skinning.weight_attribute_name("upper"))
-        lower = helpers.read(self.splat.data, skinning.weight_attribute_name("lower"))
+        upper = helpers.weight_of(self.splat.data, 0)
+        lower = helpers.weight_of(self.splat.data, 1)
         self.assertTrue(np.all(upper[x < 0.6] > 0.9))
         self.assertTrue(np.all(lower[x > 1.4] > 0.9))
 
@@ -70,34 +70,41 @@ class RigWorkflowTests:
     def test_two_splats_on_one_armature(self):
         second = helpers.make_row(self.layout)  # same place, so it gets the same weights
         rig.rig_splat(bpy.context, second, self.arm, radius=0.04)
-        rig.update_bones(self.splat)  # must not disturb the other splat
+        rig.update_bones(bpy.context, self.splat)  # must not disturb the other splat
         helpers.pose_bend(self.arm)
         depsgraph = bpy.context.evaluated_depsgraph_get()
         for obj in (self.splat, second):
             tip = helpers.read(obj.evaluated_get(depsgraph).data, "position", 3)[-1]
             np.testing.assert_allclose(tip, (1.0, 1.0, 0.0), atol=0.02, err_msg=obj.name)
 
-    def test_finish_painting_bakes_and_returns_to_splat(self):
+    def test_painting_updates_splat_weights(self):
+        proxy_obj = self.splat.splat_rig.proxy
+        live.start(self.splat)
+        # Simulate a stroke: give the whole proxy to the lower bone.
+        everything = list(range(len(proxy_obj.data.vertices)))
+        proxy_obj.vertex_groups["upper"].remove(everything)
+        proxy_obj.vertex_groups["lower"].add(everything, 1.0, "REPLACE")
+        proxy_obj.data.update()
+        bpy.context.evaluated_depsgraph_get()
+        live.flush()
+        live.stop(self.splat)
+        np.testing.assert_allclose(helpers.weight_of(self.splat.data, 1), 1.0, atol=1e-6)
+
+    def test_finish_painting_returns_to_splat(self):
         proxy_obj = self.splat.splat_rig.proxy
         self.assertEqual(rig.splat_of_proxy(proxy_obj), self.splat)
-        rig.set_live_weights(self.splat, True)
         bpy.context.view_layer.objects.active = proxy_obj
         self.assertEqual(bpy.ops.splat_rig.finish_weights(), {"FINISHED"})
         self.assertEqual(bpy.context.view_layer.objects.active, self.splat)
-        self.assertFalse(self.splat.modifiers[rig.WEIGHTS_MODIFIER].show_viewport)
 
     def test_update_bones_keeps_rig_working(self):
-        rig.update_bones(self.splat)
-        rig.set_live_weights(self.splat, True)
+        rig.update_bones(bpy.context, self.splat)
         self.test_pose_bends_splats()
 
-    def test_bake_matches_live_transfer(self):
-        rig.set_live_weights(self.splat, True)
-        name = skinning.weight_attribute_name("upper")
-        before = helpers.read(self.splat.data, name).copy()
-        self.assertEqual(rig.bake_weights(bpy.context, self.splat), 2)
-        self.assertFalse(self.splat.modifiers[rig.WEIGHTS_MODIFIER].show_viewport)
-        np.testing.assert_allclose(helpers.read(self.splat.data, name), before, atol=1e-6)
+    def test_stores_only_the_strongest_influences(self):
+        names = {a.name for a in self.splat.data.attributes}
+        self.assertTrue(set(weights.all_attributes()) <= names)
+        self.assertFalse(any(name.startswith("w:") for name in names))
 
     def test_unrig_cleans_up(self):
         proxy_name = self.splat.splat_rig.proxy.name
@@ -108,7 +115,7 @@ class RigWorkflowTests:
         self.assertNotIn(proxy_name, bpy.data.objects)
         self.assertIsNone(self.splat.parent)
         self.assertFalse(any(m.name.startswith("SplatRig") for m in self.splat.modifiers))
-        self.assertFalse(any(a.name.startswith(skinning.WEIGHT_PREFIX) for a in self.splat.data.attributes))
+        self.assertFalse(any(a.name.startswith("splat_rig_") for a in self.splat.data.attributes))
 
 
 @helpers.skip_without_native
@@ -133,7 +140,7 @@ class KiriRigWorkflowTest(RigWorkflowTests, unittest.TestCase):
 
     def test_rig_modifiers_run_before_render(self):
         names = [m.name for m in self.splat.modifiers]
-        expected = [rig.WEIGHTS_MODIFIER, rig.SKIN_MODIFIER, "KIRI_3DGS_Render_GN"]
+        expected = [rig.SKIN_MODIFIER, "KIRI_3DGS_Render_GN"]
         self.assertEqual(names, expected)
 
     def test_render_geometry_follows_pose(self):

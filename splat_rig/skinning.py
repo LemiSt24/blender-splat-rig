@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Geometry Nodes linear blend skinning for Gaussian splats.
 
-Each splat is deformed by the blended bone matrix
-    M = sum_i(w_i * M_i) / sum_i(w_i)
-where M_i is the bone's skin matrix as the Armature modifier applies it
-(read from the bone frames helper, see frames.py).
+Each splat stores its INFLUENCES strongest bones (index and weight) and is
+deformed by the blended bone matrix
+    M = sum_k(w_k * M_k) / sum_k(w_k)
+where M_k is the bone's skin matrix as the Armature modifier applies it
+(read from the bone frames helper by index, see frames.py). The cost per
+splat does not depend on the number of bones.
 Position: p' = M p
 Covariance: Sigma' = A Sigma A^T with A = M[:3, :3] and Sigma = (R S)(R S)^T.
 We transform the columns of R S by M, then the SVD (U, s, V) of the result
@@ -16,12 +18,21 @@ decomposition), see sh.py.
 from . import frames, layouts, sh
 from .nodeutil import Builder, new_geometry_tree
 
-WEIGHT_PREFIX = "w:"
+INFLUENCES = 4
 EPSILON = 1e-6
 
 
-def weight_attribute_name(bone_name):
-    return WEIGHT_PREFIX + bone_name
+def bone_attribute(k):
+    return f"splat_rig_bone_{k}"
+
+
+def weight_attribute(k):
+    return f"splat_rig_weight_{k}"
+
+
+def skin_group_name(layout, sh_degree):
+    # Bump the version when the generated nodes change, so files do not keep a stale copy.
+    return f"SplatRig Skin v2 ({layout.title()}, SH{sh_degree})"
 
 
 def _rotation_part(b, columns):
@@ -39,14 +50,14 @@ def _rotation_part(b, columns):
     return rotation.outputs[0]
 
 
-def build_skinning_group(name, bone_names, layout=layouts.NATIVE, sh_degree=0):
-    """Create (or rebuild) a node group that skins splats with the given bones."""
+def build_skinning_group(name, layout=layouts.NATIVE, sh_degree=0):
+    """Create (or rebuild) the skinning node group; it works for any armature."""
     tree = new_geometry_tree(name, [("Bone Frames", "NodeSocketObject")])
     b = Builder(tree)
     frames_info = b.node(
         "GeometryNodeObjectInfo", {"Object": b.group_in.outputs["Bone Frames"]}, transform_space="ORIGINAL"
     )
-    frames_geometry = frames_info.outputs["Geometry"]
+    bone_matrix = frames.matrix_lookup(b, frames_info.outputs["Geometry"])
 
     position = b.node("GeometryNodeInputPosition").outputs[0]
     rotation, scale = layouts.read_rotation_scale(b, layout)
@@ -68,10 +79,9 @@ def build_skinning_group(name, bone_names, layout=layouts.NATIVE, sh_degree=0):
     def accumulate(acc, value):
         return value if acc is None else b.vmath("ADD", acc, value)
 
-    for bone_index, bone_name in enumerate(bone_names):
-        skin_matrix = frames.skin_matrix(b, frames_geometry, bone_index)
-
-        weight = b.named_attribute(weight_attribute_name(bone_name), "FLOAT")
+    for k in range(INFLUENCES):
+        skin_matrix = bone_matrix(b.named_attribute(bone_attribute(k), "INT"))
+        weight = b.named_attribute(weight_attribute(k), "FLOAT")
 
         moved = b.node(
             "FunctionNodeTransformPoint", {"Vector": position, "Transform": skin_matrix}
@@ -89,10 +99,6 @@ def build_skinning_group(name, bone_names, layout=layouts.NATIVE, sh_degree=0):
                 ).outputs[0]
                 acc_frame[j] = accumulate(acc_frame[j], b.vmath("SCALE", column, scale=weight))
         acc_weight = weight if acc_weight is None else b.math("ADD", acc_weight, weight)
-
-    if acc_weight is None:
-        b.link(b.group_in.outputs["Geometry"], b.group_out.inputs["Geometry"])
-        return tree
 
     # Normalize like the Armature modifier; unweighted splats stay untouched.
     has_weight = b.math("GREATER_THAN", acc_weight, EPSILON)

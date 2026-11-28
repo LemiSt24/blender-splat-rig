@@ -45,11 +45,9 @@ class SkinningTests:
         self.rest_rot, self.rest_scale = helpers.rotation_scale(self.splat.data, self.layout)
         t = np.clip((pos[:, 0] - 0.8) / 0.4, 0.0, 1.0)  # blend zone around the joint
         self.weights = {"upper": 1.0 - t, "lower": t}
-        for bone, w in self.weights.items():
-            attr = self.splat.data.attributes.new(skinning.weight_attribute_name(bone), "FLOAT", "POINT")
-            attr.data.foreach_set("value", w.astype(np.float32))
+        helpers.write_influences(self.splat, [self.weights["upper"], self.weights["lower"]])
 
-        group = skinning.build_skinning_group("SplatSkin", ["upper", "lower"], self.layout)
+        group = skinning.build_skinning_group("SplatSkin", self.layout)
         self.mod = self.splat.modifiers.new("Skin", "NODES")
         self.mod.node_group = group
         self.bone_frames = frames.build_frames(self.splat, self.arm, ["upper", "lower"])
@@ -126,9 +124,25 @@ class SkinningTests:
         self.arm.pose.bones["lower"].rotation_euler = (0, 0, math.radians(90))
         self.check()
 
+    def test_many_bones(self):
+        # 30 bones, each splat blends its two nearest: only the stored influences matter.
+        chain = helpers.make_chain_armature(30)
+        x = self.rest_pos[:, 0]
+        centers = (np.arange(30) + 0.5) * (2.0 / 30)
+        per_bone = [np.clip(1.0 - np.abs(x - c) / (2.0 / 30), 0.0, 1.0) for c in centers]
+        helpers.write_influences(self.splat, per_bone)
+        self.weights = {f"b{i:02d}": w for i, w in enumerate(per_bone)}
+        self.arm = chain
+        bone_frames = frames.build_frames(self.splat, chain, list(self.weights), existing=self.bone_frames)
+        set_modifier_input(self.mod, "Bone Frames", bone_frames)
+        for i, pb in enumerate(chain.pose.bones):
+            pb.rotation_mode = "XYZ"
+            pb.rotation_euler = (math.radians(2 * i), 0, math.radians(5))
+        self.check()
+
     def test_sh_turns_with_local_rotation(self):
         coeffs = helpers.set_random_sh(self.splat, self.layout)
-        skinning.build_skinning_group("SplatSkin", ["upper", "lower"], self.layout, sh_degree=3)
+        skinning.build_skinning_group("SplatSkin", self.layout, sh_degree=3)
         # Like rig.update_bones: setting the input again makes Blender rebuild the dependencies.
         set_modifier_input(self.mod, "Bone Frames", self.bone_frames)
         upper = self.arm.pose.bones["upper"]

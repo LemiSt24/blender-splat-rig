@@ -2,16 +2,14 @@
 """Set up, update and remove a splat rig."""
 
 import bpy
-import numpy as np
 
-from . import frames, layouts
+from . import frames, layouts, live, weights
 from . import proxy as proxy_mod
 from .nodeutil import set_modifier_input
-from .skinning import WEIGHT_PREFIX, build_skinning_group
-from .transfer import build_transfer_group
+from .skinning import build_skinning_group, skin_group_name
 
-WEIGHTS_MODIFIER = "SplatRig Weights"
 SKIN_MODIFIER = "SplatRig Skin"
+LEGACY_MODIFIERS = ("SplatRig Weights",)
 
 
 def is_splat(obj):
@@ -29,48 +27,37 @@ def splat_of_proxy(obj):
     return next((o for o in bpy.data.objects if is_splat(o) and o.splat_rig.proxy == obj), None)
 
 
-def _group_names(splat):
-    # One pair of groups per splat: the skinning reads bones by index from the
-    # splat's own bone frames, so splats must not share a group.
-    return f"SplatRig Weights ({splat.name})", f"SplatRig Skin ({splat.name})"
-
-
-def _move_to_top(splat, names):
-    """Our modifiers must run before others, e.g. KIRI's render or decimate modifiers."""
-    for index, name in enumerate(names):
-        current = list(splat.modifiers).index(splat.modifiers[name])
-        if current != index:
-            splat.modifiers.move(current, index)
-
-
-def update_bones(splat):
-    """(Re)build node groups and bone frames for the armature's current deform bones.
-
-    Also assigns the groups and inputs to the splat's modifiers; setting the
-    inputs again makes Blender rebuild the dependencies of the new nodes.
-    """
-    settings = splat.splat_rig
+def _skin_group(splat):
+    """The skinning group fits any armature, so splats of the same kind share it."""
     layout, degree = layouts.detect(splat), layouts.sh_degree(splat)
+    name = skin_group_name(layout, degree)
+    return bpy.data.node_groups.get(name) or build_skinning_group(name, layout, degree)
+
+
+def _move_to_top(splat, name):
+    """The rig must run before other modifiers, e.g. KIRI's render or decimate modifiers."""
+    current = list(splat.modifiers).index(splat.modifiers[name])
+    if current != 0:
+        splat.modifiers.move(current, 0)
+
+
+def update_bones(context, splat):
+    """Rebuild bone frames, proxy mapping and weights for the armature's current deform bones."""
+    settings = splat.splat_rig
     bones = proxy_mod.deform_bones(settings.armature)
-    weights_name, skin_name = _group_names(splat)
     settings.bone_frames = frames.build_frames(splat, settings.armature, bones, existing=settings.bone_frames)
-    for mod_name, group, input_name, value in (
-        (WEIGHTS_MODIFIER, build_transfer_group(weights_name, bones), "Proxy", settings.proxy),
-        (SKIN_MODIFIER, build_skinning_group(skin_name, bones, layout, degree), "Bone Frames", settings.bone_frames),
-    ):
-        mod = splat.modifiers.get(mod_name)
-        if mod is None:
-            continue
-        old_group = mod.node_group
-        mod.node_group = group
-        if old_group is not None and old_group != group and old_group.users == 0:
-            bpy.data.node_groups.remove(old_group)
-        set_modifier_input(mod, input_name, value)
+    weights.compute_mapping(context, splat, settings.proxy)
+    weights.compute_weights(splat)
+    mod = splat.modifiers.get(SKIN_MODIFIER)
+    if mod is not None:
+        mod.node_group = _skin_group(splat)
+        # Setting the input again also refreshes the dependencies of the node group.
+        set_modifier_input(mod, "Bone Frames", settings.bone_frames)
     return bones
 
 
 def rig_splat(context, splat, armature, radius=0.0):
-    """Create proxy, weights and modifiers. Returns a dict with info for reporting."""
+    """Create proxy, weights and the skin modifier. Returns a dict with info for reporting."""
     settings = splat.splat_rig
     settings.armature = armature
 
@@ -83,14 +70,10 @@ def rig_splat(context, splat, armature, radius=0.0):
     splat.parent = armature
     splat.matrix_world = world
 
-    for name in (WEIGHTS_MODIFIER, SKIN_MODIFIER):
-        if name not in splat.modifiers:
-            splat.modifiers.new(name, "NODES")
-    bones = update_bones(splat)
-    _move_to_top(splat, (WEIGHTS_MODIFIER, SKIN_MODIFIER))
-
-    # Posing is much faster with stored weights; painting switches the live transfer on.
-    bake_weights(context, splat)
+    if SKIN_MODIFIER not in splat.modifiers:
+        splat.modifiers.new(SKIN_MODIFIER, "NODES")
+    bones = update_bones(context, splat)
+    _move_to_top(splat, SKIN_MODIFIER)
 
     # The proxy only matters while painting; Paint Weights shows it again.
     proxy.hide_set(True)
@@ -102,50 +85,18 @@ def rig_splat(context, splat, armature, radius=0.0):
             "proxy_vertices": len(proxy.data.vertices)}
 
 
-def bake_weights(context, splat):
-    """Store the transferred weights on the splat and switch off the live transfer."""
-    # Evaluate only the weight transfer; other modifiers (skinning, KIRI's
-    # render instancing) would change or replace the points.
-    weights_mod = splat.modifiers[WEIGHTS_MODIFIER]
-    others = [m for m in splat.modifiers if m != weights_mod and m.show_viewport]
-    weights_mod.show_viewport = True
-    for mod in others:
-        mod.show_viewport = False
-    try:
-        evaluated = splat.evaluated_get(context.evaluated_depsgraph_get()).data
-        baked = {}
-        for attr in evaluated.attributes:
-            if attr.name.startswith(WEIGHT_PREFIX):
-                values = np.empty(len(attr.data), dtype=np.float32)
-                attr.data.foreach_get("value", values)
-                baked[attr.name] = values
-    finally:
-        for mod in others:
-            mod.show_viewport = True
-    for name, values in baked.items():
-        attr = splat.data.attributes.get(name) or splat.data.attributes.new(name, "FLOAT", "POINT")
-        attr.data.foreach_set("value", values)
-    set_live_weights(splat, False)
-    return len(baked)
-
-
-def set_live_weights(splat, live):
-    mod = splat.modifiers[WEIGHTS_MODIFIER]
-    mod.show_viewport = mod.show_render = live
-
-
 def unrig(splat):
-    """Remove modifiers, proxy, parenting and weight attributes."""
+    """Remove modifier, proxy, bone frames, parenting and weight attributes."""
     settings = splat.splat_rig
-    for name in (WEIGHTS_MODIFIER, SKIN_MODIFIER):
+    live.stop(splat)
+    for name in (SKIN_MODIFIER,) + LEGACY_MODIFIERS:
         mod = splat.modifiers.get(name)
         if mod is not None:
             group = mod.node_group
             splat.modifiers.remove(mod)
             if group is not None and group.users == 0:
                 bpy.data.node_groups.remove(group)
-    for attr in [a.name for a in splat.data.attributes if a.name.startswith(WEIGHT_PREFIX)]:
-        splat.data.attributes.remove(splat.data.attributes[attr])
+    weights.remove_attributes(splat)
     frames.remove_frames(settings.bone_frames)
     settings.bone_frames = None
     if settings.proxy is not None:
