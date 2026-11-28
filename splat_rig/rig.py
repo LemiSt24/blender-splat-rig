@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Set up, update and remove a splat rig."""
 
+import bmesh
 import bpy
 
 from . import autorig, frames, layouts, live, weights
@@ -65,6 +66,13 @@ def _edited_reference_proxy(splat):
         reference.update_from_editmode()
     proxy = bpy.data.objects.new(f"{splat.name} Proxy", reference.data.copy())
     proxy.data.name = proxy.name
+    # Deleting only faces leaves edges behind, which would stretch across the cut when posed.
+    bm = bmesh.new()
+    bm.from_mesh(proxy.data)
+    bmesh.ops.delete(bm, geom=[e for e in bm.edges if not e.link_faces], context="EDGES")
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_edges], context="VERTS")
+    bm.to_mesh(proxy.data)
+    bm.free()
     for collection in splat.users_collection:
         collection.objects.link(proxy)
     proxy.matrix_world = reference.matrix_world

@@ -146,15 +146,20 @@ class AutoRigRoundTripTest(unittest.TestCase):
         bm = bmesh.new()
         bm.from_mesh(reference.data)
         bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.y > 0.15], context="VERTS")
+        # A loose edge, as left behind by deleting only faces, must not reach the proxy.
+        bm.edges.new((bm.verts.new((0, 0, 0.5)), bm.verts.new((1, 0, 0.5))))
         bm.to_mesh(reference.data)
         bm.free()
-        edited = len(reference.data.vertices)
+        faces = len(reference.data.polygons)
         self.splat.splat_rig.armature = helpers.make_two_bone_armature()
         bpy.context.view_layer.objects.active = self.splat
         self.assertEqual(bpy.ops.splat_rig.rig(), {"FINISHED"})
         proxy = self.splat.splat_rig.proxy
         self.assertNotEqual(proxy, reference)
-        self.assertEqual(len(proxy.data.vertices), edited)
+        self.assertEqual(len(proxy.data.polygons), faces)
+        used = {i for e in proxy.data.edges for i in e.vertices}
+        self.assertEqual(len(used), len(proxy.data.vertices))
+        self.assertFalse(any(e.is_loose for e in proxy.data.edges))
         self.assertTrue(self.splat.splat_rig.proxy_owned)
         rig.unrig(self.splat)
         self.assertIn(reference.name, bpy.data.objects)
