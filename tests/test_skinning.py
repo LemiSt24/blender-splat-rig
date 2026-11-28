@@ -11,6 +11,7 @@ from mathutils import Euler
 
 from make_synthetic_splat import write_row
 from splat_rig import skinning
+from splat_rig.nodeutil import set_modifier_input
 
 
 def read_attr(data, name, width):
@@ -73,7 +74,7 @@ class SkinningTest(unittest.TestCase):
         group = skinning.build_skinning_group("SplatSkin", ["upper", "lower"])
         mod = self.splat.modifiers.new("Skin", "NODES")
         mod.node_group = group
-        skinning.set_modifier_input(mod, "Armature", self.arm)
+        set_modifier_input(mod, "Armature", self.arm)
 
     def reference(self):
         bpy.context.view_layer.update()
