@@ -9,7 +9,7 @@ import numpy as np
 from mathutils import Euler
 
 import helpers
-from splat_rig import frames, layouts, skinning
+from splat_rig import frames, layouts, sh, skinning
 from splat_rig.nodeutil import set_modifier_input
 
 
@@ -55,7 +55,7 @@ class SkinningTests:
         self.bone_frames = frames.build_frames(self.splat, self.arm, ["upper", "lower"])
         set_modifier_input(self.mod, "Bone Frames", self.bone_frames)
 
-    def reference(self):
+    def reference(self, return_axes=False):
         """Ground truth from Blender's Armature modifier.
 
         Skinning is affine per point, so deforming the splat center plus the
@@ -83,6 +83,8 @@ class SkinningTests:
         pos = out[:, 0]
         deformed_axes = out[:, 1:] - out[:, :1]  # rows are the deformed axes
         cov = np.einsum("nki,nkj->nij", deformed_axes, deformed_axes)
+        if return_axes:
+            return pos, cov, deformed_axes
         return pos, cov
 
     def evaluate(self):
@@ -123,6 +125,28 @@ class SkinningTests:
         self.arm.pose.bones["lower"].rotation_mode = "XYZ"
         self.arm.pose.bones["lower"].rotation_euler = (0, 0, math.radians(90))
         self.check()
+
+    def test_sh_turns_with_local_rotation(self):
+        coeffs = helpers.set_random_sh(self.splat, self.layout)
+        skinning.build_skinning_group("SplatSkin", ["upper", "lower"], self.layout, sh_degree=3)
+        # Like rig.update_bones: setting the input again makes Blender rebuild the dependencies.
+        set_modifier_input(self.mod, "Bone Frames", self.bone_frames)
+        upper = self.arm.pose.bones["upper"]
+        upper.rotation_mode = "XYZ"
+        upper.rotation_euler = Euler((math.radians(30), 0, math.radians(-20)))
+        upper.scale = (1.3, 1.0, 0.8)
+        helpers.pose_bend(self.arm, 70)
+
+        # Local deformation A from the reference axes: deformed axes = A (R S).
+        _, _, ref_axes = self.reference(return_axes=True)
+        rest_axes = np.array([quat_to_matrix(q) @ np.diag(s) for q, s in zip(self.rest_rot, self.rest_scale)])
+        expected = []
+        for axes_after, axes_before, c in zip(ref_axes, rest_axes, coeffs):
+            a = axes_after.T @ np.linalg.inv(axes_before)
+            u, _, vt = np.linalg.svd(a)
+            expected.append(sh.rotate_numpy(c.astype(np.float64), u @ vt))
+        data = self.splat.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
+        np.testing.assert_allclose(helpers.read_sh(data, self.layout), np.array(expected), atol=2e-4)
 
 
 @helpers.skip_without_native

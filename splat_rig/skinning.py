@@ -9,9 +9,11 @@ Position: p' = M p
 Covariance: Sigma' = A Sigma A^T with A = M[:3, :3] and Sigma = (R S)(R S)^T.
 We transform the columns of R S by M, then the SVD (U, s, V) of the result
 gives the new rotation U and scale s, because Sigma' = U diag(s)^2 U^T.
+View dependent color (SH) turns with the rotation part of A (polar
+decomposition), see sh.py.
 """
 
-from . import frames, layouts
+from . import frames, layouts, sh
 from .nodeutil import Builder, new_geometry_tree
 
 WEIGHT_PREFIX = "w:"
@@ -22,7 +24,22 @@ def weight_attribute_name(bone_name):
     return WEIGHT_PREFIX + bone_name
 
 
-def build_skinning_group(name, bone_names, layout=layouts.NATIVE):
+def _rotation_part(b, columns):
+    """Rotation of the polar decomposition A = R P, from the SVD A = U S V^T: R = U V^T."""
+    combine = b.node("FunctionNodeCombineMatrix")
+    for j, column in enumerate(columns):
+        sep = b.node("ShaderNodeSeparateXYZ", {"Vector": column})
+        for row in range(3):
+            b.set_input(combine, f"Column {j + 1} Row {row + 1}", sep.outputs[row])
+    svd = b.node("FunctionNodeMatrixSVD", {"Matrix": combine.outputs[0]})
+    v_t = b.node("FunctionNodeTransposeMatrix", {"Matrix": svd.outputs["V"]}).outputs[0]
+    rotation = b.node("FunctionNodeMatrixMultiply")
+    b.set_input(rotation, 0, svd.outputs["U"])
+    b.set_input(rotation, 1, v_t)
+    return rotation.outputs[0]
+
+
+def build_skinning_group(name, bone_names, layout=layouts.NATIVE, sh_degree=0):
     """Create (or rebuild) a node group that skins splats with the given bones."""
     tree = new_geometry_tree(name, [("Bone Frames", "NodeSocketObject")])
     b = Builder(tree)
@@ -45,6 +62,7 @@ def build_skinning_group(name, bone_names, layout=layouts.NATIVE):
 
     acc_pos = None
     acc_axes = [None, None, None]
+    acc_frame = [None, None, None]  # columns of the blended matrix A, for the SH rotation
     acc_weight = None
 
     def accumulate(acc, value):
@@ -64,6 +82,12 @@ def build_skinning_group(name, bone_names, layout=layouts.NATIVE):
                 "FunctionNodeTransformDirection", {"Direction": axes[j], "Transform": skin_matrix}
             ).outputs[0]
             acc_axes[j] = accumulate(acc_axes[j], b.vmath("SCALE", turned, scale=weight))
+            if sh_degree:
+                unit = tuple(1.0 if i == j else 0.0 for i in range(3))
+                column = b.node(
+                    "FunctionNodeTransformDirection", {"Direction": unit, "Transform": skin_matrix}
+                ).outputs[0]
+                acc_frame[j] = accumulate(acc_frame[j], b.vmath("SCALE", column, scale=weight))
         acc_weight = weight if acc_weight is None else b.math("ADD", acc_weight, weight)
 
     if acc_weight is None:
@@ -96,6 +120,17 @@ def build_skinning_group(name, bone_names, layout=layouts.NATIVE):
     ).outputs[0]
     new_rot = b.node("FunctionNodeSeparateTransform", {"Transform": u_fixed}).outputs["Rotation"]
 
+    new_sh = []
+    if sh_degree:
+        frame = [b.vmath("SCALE", acc, scale=inv_weight) for acc in acc_frame]
+        coeffs = layouts.read_sh(b, layout, sh.COEFFICIENTS[sh_degree])
+        rotate = b.node("GeometryNodeGroup")
+        rotate.node_tree = sh.rotation_group(sh_degree)
+        b.link(_rotation_part(b, frame), rotate.inputs["Rotation"])
+        for k, coeff in enumerate(coeffs):
+            b.link(coeff, rotate.inputs[f"SH {k}"])
+        new_sh = [rotate.outputs[f"SH {k}"] for k in range(len(coeffs))]
+
     # Evaluate all results on the input geometry before writing any of them,
     # otherwise later fields would read the already updated rotation.
     capture = b.node("GeometryNodeCaptureAttribute")
@@ -104,7 +139,7 @@ def build_skinning_group(name, bone_names, layout=layouts.NATIVE):
         ("VECTOR", "New Position", new_pos),
         ("ROTATION", "New Rotation", new_rot),
         ("VECTOR", "New Scale", svd.outputs["S"]),
-    )
+    ) + tuple(("VECTOR", f"New SH {k}", value) for k, value in enumerate(new_sh))
     for socket_type, item_name, _ in items:
         capture.capture_items.new(socket_type, item_name)
     b.set_input(capture, "Geometry", b.group_in.outputs["Geometry"])
@@ -119,5 +154,7 @@ def build_skinning_group(name, bone_names, layout=layouts.NATIVE):
         {"Geometry": capture.outputs["Geometry"], "Selection": sel, "Position": out["New Position"]},
     ).outputs[0]
     geo = layouts.write_rotation_scale(b, geo, layout, out["New Rotation"], out["New Scale"], sel)
+    if new_sh:
+        geo = layouts.write_sh(b, geo, layout, [out[f"New SH {k}"] for k in range(len(new_sh))], sel)
     b.link(geo, b.group_out.inputs["Geometry"])
     return tree

@@ -43,13 +43,13 @@ def update_bones(splat):
     inputs again makes Blender rebuild the dependencies of the new nodes.
     """
     settings = splat.splat_rig
-    layout = layouts.detect(splat)
+    layout, degree = layouts.detect(splat), layouts.sh_degree(splat)
     bones = proxy_mod.deform_bones(settings.armature)
     weights_name, skin_name = _group_names(splat)
     settings.bone_frames = frames.build_frames(splat, settings.armature, bones, existing=settings.bone_frames)
     for mod_name, group, input_name, value in (
         (WEIGHTS_MODIFIER, build_transfer_group(weights_name, bones), "Proxy", settings.proxy),
-        (SKIN_MODIFIER, build_skinning_group(skin_name, bones, layout), "Bone Frames", settings.bone_frames),
+        (SKIN_MODIFIER, build_skinning_group(skin_name, bones, layout, degree), "Bone Frames", settings.bone_frames),
     ):
         mod = splat.modifiers.get(mod_name)
         if mod is None:

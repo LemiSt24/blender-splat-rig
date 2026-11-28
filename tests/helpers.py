@@ -107,3 +107,26 @@ def pose_bend(arm, degrees=90):
     pb = arm.pose.bones["lower"]
     pb.rotation_mode = "XYZ"
     pb.rotation_euler = (0, 0, math.radians(degrees))
+
+
+def set_random_sh(obj, layout, seed=0):
+    """Fill degree 3 SH coefficients with random values; returns them as (points, 15, 3)."""
+    n = len(obj.data.attributes["position"].data)
+    coeffs = np.random.default_rng(seed).normal(scale=0.3, size=(n, 15, 3)).astype(np.float32)
+    for k in range(15):
+        if layout == layouts.NATIVE:
+            obj.data.attributes[f"radiance:sh_{k}"].data.foreach_set("vector", coeffs[:, k].ravel())
+            continue
+        for channel in range(3):
+            name = f"f_rest_{channel * 15 + k}"
+            attr = obj.data.attributes.get(name) or obj.data.attributes.new(name, "FLOAT", "POINT")
+            attr.data.foreach_set("value", coeffs[:, k, channel])
+    return coeffs
+
+
+def read_sh(data, layout):
+    if layout == layouts.NATIVE:
+        return np.stack([read(data, f"radiance:sh_{k}", 3) for k in range(15)], axis=1)
+    return np.stack(
+        [np.column_stack([read(data, f"f_rest_{c * 15 + k}") for c in range(3)]) for k in range(15)], axis=1
+    )

@@ -2,7 +2,8 @@
 
 A Blender add-on for rigging 3D Gaussian Splats. You give splats bone weights and deform them
 with an armature, just like a regular mesh. Splat orientation and scale (the covariance) are
-transformed correctly, not only the splat centers.
+transformed correctly, not only the splat centers, and the view dependent color (spherical
+harmonics) turns with the splats.
 
 > **Status:** early development. Rigging works for Blender's native splats (5.3+) and for
 > KIRI 3DGS Render meshes (5.1+). PLY export is not implemented yet.
@@ -25,7 +26,8 @@ transformed correctly, not only the splat centers.
 3. Select the splat, open the *Splat Rig* tab in the sidebar (N), pick the armature and click
    **Rig Splat**. This creates a proxy mesh from the splat volume, gives it automatic weights and
    adds two modifiers to the splat: one transfers the proxy weights, one deforms the splats.
-4. **Pose** the armature. Position, rotation and scale of every splat follow the bones.
+4. **Pose** the armature. Position, rotation, scale and view dependent color of every splat
+   follow the bones.
 5. **Paint Weights** switches to weight paint mode on the proxy (Ctrl+click a bone to pick its
    group). The splat updates live while you paint. **Bake Weights** stores the result on the
    splat, which makes posing and playback much faster.

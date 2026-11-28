@@ -72,3 +72,45 @@ def write_rotation_scale(b, geo, layout, rotation, scale, selection):
         log_scale = b.math("LOGARITHM", b.math("MAXIMUM", sep.outputs[i], MIN_SCALE), 2.718281828459045)
         geo = b.store(geo, name, log_scale, "FLOAT", selection=selection)
     return geo
+
+
+def sh_degree(obj):
+    """Spherical harmonics degree (0 to 3) stored on the splat."""
+    from .sh import DEGREE_OF_COUNT
+
+    names = obj.data.attributes.keys()
+    if detect(obj) == NATIVE:
+        count = sum(1 for name in names if name.startswith("radiance:sh_"))
+    else:
+        count = sum(1 for name in names if name.startswith("f_rest_")) // 3
+    return DEGREE_OF_COUNT.get(count, 0)
+
+
+def _kiri_rest_names(k, count):
+    # PLY files store f_rest channel by channel: all red coefficients, then green, then blue.
+    return [f"f_rest_{channel * count + k}" for channel in range(3)]
+
+
+def read_sh(b, layout, count):
+    """SH coefficients as RGB vector sockets."""
+    if layout == NATIVE:
+        return [b.named_attribute(f"radiance:sh_{k}", "FLOAT_VECTOR") for k in range(count)]
+    coeffs = []
+    for k in range(count):
+        combine = b.node("ShaderNodeCombineXYZ")
+        for axis, name in zip("XYZ", _kiri_rest_names(k, count)):
+            b.set_input(combine, axis, b.named_attribute(name, "FLOAT"))
+        coeffs.append(combine.outputs[0])
+    return coeffs
+
+
+def write_sh(b, geo, layout, coeffs, selection):
+    count = len(coeffs)
+    for k, coeff in enumerate(coeffs):
+        if layout == NATIVE:
+            geo = b.store(geo, f"radiance:sh_{k}", coeff, "FLOAT_VECTOR", selection=selection)
+            continue
+        sep = b.node("ShaderNodeSeparateXYZ", {"Vector": coeff})
+        for i, name in enumerate(_kiri_rest_names(k, count)):
+            geo = b.store(geo, name, sep.outputs[i], "FLOAT", selection=selection)
+    return geo
