@@ -59,6 +59,8 @@ class SPLATRIG_PT_main(bpy.types.Panel):
             layout.prop(settings, "armature")
             layout.prop(settings, "proxy_radius")
             layout.operator("splat_rig.rig", icon="ARMATURE_DATA")
+            layout.separator()
+            layout.operator("splat_rig.export_ply", icon="EXPORT")
             return
 
         col = layout.column(align=True)
@@ -74,11 +76,17 @@ class SPLATRIG_PT_main(bpy.types.Panel):
             row.operator("splat_rig.live_weights", icon="FILE_REFRESH")
         layout.operator("splat_rig.update_bones", icon="BONE_DATA")
         layout.operator("splat_rig.unrig", icon="X")
+        layout.separator()
+        layout.operator("splat_rig.export_ply", icon="EXPORT")
 
 
 def menu_import(self, context):
     if importer.has_native_splats():
         self.layout.operator("splat_rig.import_ply", text="Gaussian Splat (.ply)")
+
+
+def menu_export(self, context):
+    self.layout.operator("splat_rig.export_ply", text="Gaussian Splat (.ply)")
 
 
 classes = (SplatRigSettings, SPLATRIG_PT_main)

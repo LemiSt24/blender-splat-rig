@@ -3,10 +3,10 @@
 import os
 
 import bpy
-from bpy.props import BoolProperty, CollectionProperty, StringProperty
-from bpy_extras.io_utils import ImportHelper
+from bpy.props import BoolProperty, CollectionProperty, EnumProperty, StringProperty
+from bpy_extras.io_utils import ExportHelper, ImportHelper
 
-from . import importer, rig
+from . import export, importer, rig
 
 
 def _active_splat(context):
@@ -39,6 +39,70 @@ class SPLATRIG_OT_import_ply(bpy.types.Operator, ImportHelper):
             except importer.SplatFormatError as err:
                 self.report({"ERROR"}, f"{os.path.basename(path)}: {err}")
                 return {"CANCELLED"}
+        return {"FINISHED"}
+
+
+class SPLATRIG_OT_export_ply(bpy.types.Operator, ExportHelper):
+    """Export the active splat as it is deformed now, or one PLY per frame"""
+
+    bl_idname = "splat_rig.export_ply"
+    bl_label = "Export Gaussian Splat"
+
+    filename_ext = ".ply"
+    filter_glob: StringProperty(default="*.ply", options={"HIDDEN"})
+    use_frame_range: BoolProperty(
+        name="Frame Range",
+        description="Write one file per frame of the scene's frame range (name_0001.ply, ...)",
+        default=False,
+    )
+    space: EnumProperty(
+        name="Space",
+        items=(
+            ("WORLD", "World", "Include the object's transform, so moving the object shows in the export"),
+            ("LOCAL", "Local", "Splat coordinates without the object's transform"),
+        ),
+        default="WORLD",
+    )
+    splat_convention: BoolProperty(
+        name="Splat Convention (-Y Up)",
+        description="Convert from Blender's Z up to the -Y up used by most splat tools (reverses Upright import)",
+        default=True,
+    )
+
+    @classmethod
+    def poll(cls, context):
+        return _active_splat(context) is not None
+
+    def draw(self, context):
+        layout = self.layout
+        layout.prop(self, "use_frame_range")
+        layout.prop(self, "space")
+        row = layout.row()
+        row.enabled = self.space == "WORLD"
+        row.prop(self, "splat_convention")
+
+    def execute(self, context):
+        obj = _active_splat(context)
+        scene = context.scene
+        if not self.use_frame_range:
+            count = export.export_splat(context, obj, self.filepath, self.space, self.splat_convention)
+            self.report({"INFO"}, f"Exported {count} splats")
+            return {"FINISHED"}
+
+        frames = range(scene.frame_start, scene.frame_end + 1, scene.frame_step)
+        current = scene.frame_current
+        wm = context.window_manager
+        wm.progress_begin(0, len(frames))
+        try:
+            for i, frame in enumerate(frames):
+                scene.frame_set(frame)
+                path = export.sequence_path(self.filepath, frame)
+                export.export_splat(context, obj, path, self.space, self.splat_convention)
+                wm.progress_update(i + 1)
+        finally:
+            wm.progress_end()
+            scene.frame_set(current)
+        self.report({"INFO"}, f"Exported {len(frames)} frames")
         return {"FINISHED"}
 
 
@@ -170,6 +234,7 @@ class SPLATRIG_OT_unrig(bpy.types.Operator):
 
 classes = (
     SPLATRIG_OT_import_ply,
+    SPLATRIG_OT_export_ply,
     SPLATRIG_OT_rig,
     SPLATRIG_OT_edit_weights,
     SPLATRIG_OT_update_bones,

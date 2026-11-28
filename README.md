@@ -5,8 +5,8 @@ with an armature, just like a regular mesh. Splat orientation and scale (the cov
 transformed correctly, not only the splat centers, and the view dependent color (spherical
 harmonics) turns with the splats.
 
-> **Status:** early development. Rigging works for Blender's native splats (5.3+) and for
-> KIRI 3DGS Render meshes (5.1+). PLY export is not implemented yet.
+> **Status:** early development. Rigging and PLY export work for Blender's native splats (5.3+)
+> and for KIRI 3DGS Render meshes (5.1+).
 
 ## Goals
 
@@ -15,7 +15,7 @@ harmonics) turns with the splats.
 - Live deformation in Geometry Nodes. Nothing is cached per frame.
 - Weight painting through a proxy mesh. You can use automatic weights, the weight brush and all the
   usual tools.
-- Secondary: export deformed splats as a PLY sequence (4DGS) for SuperSplat and web viewers.
+- Export deformed splats as PLY files or a PLY sequence (4DGS) for SuperSplat and web viewers.
 
 ## Usage
 
@@ -31,6 +31,12 @@ harmonics) turns with the splats.
 5. **Paint Weights** switches to weight paint mode on the proxy (Ctrl+click a bone to pick its
    group). The splat updates live while you paint. **Bake Weights** stores the result on the
    splat, which makes posing and playback much faster.
+
+6. **Export** with *File > Export > Gaussian Splat (.ply)* (or the button in the panel). It writes
+   the splat as it is posed now, in the standard 3DGS PLY layout that SuperSplat and web viewers
+   read. *Frame Range* writes one file per frame (`name_0001.ply`, ...) for 4D playback.
+   *World* space includes object motion; *Splat Convention* converts back to -Y up, so a splat
+   imported with *Upright* is exported in the space of its original file.
 
 ### KIRI 3DGS Render
 

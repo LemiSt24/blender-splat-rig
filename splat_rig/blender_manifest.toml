@@ -16,4 +16,4 @@ license = [
 ]
 
 [permissions]
-files = "Import Gaussian splat PLY files"
+files = "Import and export Gaussian splat PLY files"

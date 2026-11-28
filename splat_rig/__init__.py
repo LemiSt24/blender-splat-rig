@@ -15,9 +15,11 @@ def register():
         bpy.utils.register_class(cls)
     bpy.types.Object.splat_rig = bpy.props.PointerProperty(type=ui.SplatRigSettings)
     bpy.types.TOPBAR_MT_file_import.append(ui.menu_import)
+    bpy.types.TOPBAR_MT_file_export.append(ui.menu_export)
 
 
 def unregister():
+    bpy.types.TOPBAR_MT_file_export.remove(ui.menu_export)
     bpy.types.TOPBAR_MT_file_import.remove(ui.menu_import)
     del bpy.types.Object.splat_rig
     for cls in reversed(_classes):
