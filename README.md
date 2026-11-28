@@ -19,24 +19,54 @@ harmonics) turns with the splats.
 
 ## Usage
 
-1. **Import** with *File > Import > Gaussian Splat (.ply)*. This also reads PLY variants Blender
-   does not detect on its own (e.g. some SuperSplat exports with `opacity_linear`). *Upright*
-   converts the common splat convention (-Y up) to Blender's Z up.
-2. **Build an armature** that fits the splat, as you would for a mesh.
-3. Select the splat, open the *Splat Rig* tab in the sidebar (N), pick the armature and click
-   **Rig Splat**. This creates a proxy mesh from the splat volume, gives it automatic weights and
-   adds two modifiers to the splat: one transfers the proxy weights, one deforms the splats.
-4. **Pose** the armature. Position, rotation, scale and view dependent color of every splat
-   follow the bones.
-5. **Paint Weights** switches to weight paint mode on the proxy (Ctrl+click a bone to pick its
-   group). The splat updates live while you paint. **Bake Weights** stores the result on the
-   splat, which makes posing and playback much faster.
+### 1. Import
 
-6. **Export** with *File > Export > Gaussian Splat (.ply)* (or the button in the panel). It writes
-   the splat as it is posed now, in the standard 3DGS PLY layout that SuperSplat and web viewers
-   read. *Frame Range* writes one file per frame (`name_0001.ply`, ...) for 4D playback.
-   *World* space includes object motion; *Splat Convention* converts back to -Y up, so a splat
-   imported with *Upright* is exported in the space of its original file.
+*File > Import > Gaussian Splat (.ply)*. This also reads PLY variants Blender does not detect on
+its own (e.g. some SuperSplat exports with `opacity_linear`). *Upright* converts the common splat
+convention (-Y up) to Blender's Z up.
+
+![File > Import > Gaussian Splat (.ply)](docs/images/01-import.png)
+
+### 2. Rig
+
+Build an armature that fits the splat, as you would for a mesh. Then select the splat, open the
+*Splat Rig* tab in the sidebar (N), pick the armature and click **Rig Splat**.
+
+This creates a hidden proxy mesh from the splat volume, gives it automatic weights and adds two
+modifiers to the splat: one transfers the proxy weights, one deforms the splats.
+
+![Splat Rig panel before rigging](docs/images/02-rig.png)
+
+### 3. Pose
+
+Pose the armature. Position, rotation, scale and view dependent color of every splat follow the
+bones. After adding, removing or renaming bones, click **Update Bones**.
+
+![A posed splat and the panel of a rigged splat](docs/images/03-pose.png)
+
+### 4. Paint weights
+
+**Paint Weights** switches to weight paint mode on the proxy. Ctrl+click a bone to pick its
+group. The splat updates live while you paint. **Done Painting** stores the weights on the splat,
+which keeps posing and playback fast, and selects the splat again.
+
+![Weight painting on the proxy](docs/images/04-paint.png)
+
+If automatic weights fail for parts of the proxy (thin or sparse scans), those vertices get
+weights by distance to the nearest bones and the add-on reports how many. *Proxy Radius*
+controls how thick the proxy is; larger values close holes but can glue limbs together.
+
+### 5. Export
+
+*File > Export > Gaussian Splat (.ply)* or **Export Gaussian Splat** in the panel. It writes the
+splat as it is posed now, in the standard 3DGS PLY layout that SuperSplat and web viewers read.
+
+![Export options](docs/images/05-export.png)
+
+1. *Frame Range* writes one file per frame (`name_0001.ply`, ...) for 4D playback.
+2. *World* space includes object motion, *Local* writes the splat's own coordinates.
+3. *Splat Convention* converts back to -Y up, so a splat imported with *Upright* is exported in
+   the space of its original file.
 
 ### KIRI 3DGS Render
 
@@ -44,10 +74,6 @@ Import with KIRI as usual, using the *Verts* mode, then continue with step 2. Th
 KIRI's mesh and places its modifiers before KIRI's, so KIRI renders the deformed splats.
 KIRI's face based objects and its realtime viewport objects cannot be rigged; the panel says
 so when one of them is selected.
-
-If automatic weights fail for parts of the proxy (thin or sparse scans), those vertices get
-weights by distance to the nearest bones and the add-on reports how many. *Proxy Radius*
-controls how thick the proxy is; larger values close holes but can glue limbs together.
 
 ## Requirements
 
@@ -72,6 +98,12 @@ Put your own test splats (uncompressed `.ply`) in `test_data/`. This folder is i
 
 This add-on was developed using AI coding tools. Code, tests and documentation
 are partly or largely AI-generated and reviewed by a human maintainer.
+
+## Credits
+
+The splat in the screenshots is "Soldier" by Joel Junior
+([superspl.at/scene/f373b0ca](https://superspl.at/scene/f373b0ca)), licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ## License
 
