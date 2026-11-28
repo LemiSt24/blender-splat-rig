@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Weight transfer from proxy vertex groups, including more bones than fit in one packed sample."""
+"""Weight transfer from proxy vertex groups to splat weight attributes."""
 
 import unittest
 
@@ -8,9 +8,9 @@ import numpy as np
 
 from splat_rig import proxy, skinning
 from splat_rig.nodeutil import set_modifier_input
-from splat_rig.transfer import BONES_PER_SAMPLE, build_transfer_group
+from splat_rig.transfer import build_transfer_group
 
-BONES = [f"bone_{i:02d}" for i in range(BONES_PER_SAMPLE + 3)]
+BONES = [f"bone_{i:02d}" for i in range(7)]
 
 
 class TransferTest(unittest.TestCase):

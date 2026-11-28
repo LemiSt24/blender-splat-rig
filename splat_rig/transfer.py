@@ -1,14 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Live transfer of proxy vertex group weights to splat weight attributes."""
+"""Live transfer of proxy vertex group weights to splat weight attributes.
+
+Each splat looks up its nearest proxy triangle once. The weights of every bone
+are then interpolated from the triangle's corners with barycentric
+coordinates, which only needs cheap index lookups per bone. This is much
+faster than one surface lookup per bone for large splats.
+"""
 
 from .nodeutil import Builder, new_geometry_tree
 from .proxy import REST_ATTRIBUTE
-from .skinning import weight_attribute_name
-
-# One surface lookup interpolates an RGBA value, so it serves 4 bones.
-# (Matrices would carry 16, but they are interpolated as transforms, not per component.)
-BONES_PER_SAMPLE = 4
-CHANNELS = ("Red", "Green", "Blue", "Alpha")
+from .skinning import EPSILON, weight_attribute_name
 
 
 def build_transfer_group(name, bone_names):
@@ -26,23 +27,72 @@ def build_transfer_group(name, bone_names):
         "GeometryNodeSetPosition",
         {"Geometry": info.outputs["Geometry"], "Selection": rest.outputs["Exists"], "Position": rest_in_splat_space},
     ).outputs[0]
+    proxy_tris = b.node("GeometryNodeTriangulate", {"Mesh": proxy_rest}).outputs[0]
 
     position = b.node("GeometryNodeInputPosition").outputs[0]
-    geo = b.group_in.outputs["Geometry"]
-    for start in range(0, len(bone_names), BONES_PER_SAMPLE):
-        chunk = bone_names[start:start + BONES_PER_SAMPLE]
-        packed = b.node("FunctionNodeCombineColor")
-        for channel in CHANNELS:
-            b.set_input(packed, channel, 0.0)
-        for channel, bone_name in zip(CHANNELS, chunk):
-            b.set_input(packed, channel, b.named_attribute(bone_name, "FLOAT"))
-        sampled = b.node(
-            "GeometryNodeSampleNearestSurface",
-            {"Mesh": proxy_rest, "Value": packed.outputs[0], "Sample Position": position},
-            data_type="FLOAT_COLOR",
-        ).outputs["Value"]
-        unpacked = b.node("FunctionNodeSeparateColor", {"Color": sampled})
-        for channel, bone_name in zip(CHANNELS, chunk):
-            geo = b.store(geo, weight_attribute_name(bone_name), unpacked.outputs[channel], "FLOAT")
+    face = b.node(
+        "GeometryNodeSampleNearest", {"Geometry": proxy_tris, "Sample Position": position}, domain="FACE"
+    ).outputs["Index"]
+
+    # Vertex index and position of the triangle's three corners.
+    face_index = b.node("GeometryNodeInputIndex").outputs[0]
+    proxy_position = b.node("GeometryNodeInputPosition").outputs[0]
+    corners, corner_pos = [], []
+    for k in range(3):
+        corner = b.node("GeometryNodeCornersOfFace", {"Face Index": face_index, "Sort Index": k}).outputs["Corner Index"]
+        vertex_of_corner = b.node("GeometryNodeVertexOfCorner", {"Corner Index": corner}).outputs[0]
+        vertex = b.node(
+            "GeometryNodeSampleIndex",
+            {"Geometry": proxy_tris, "Value": vertex_of_corner, "Index": face},
+            data_type="INT", domain="FACE",
+        ).outputs[0]
+        corners.append(vertex)
+        corner_pos.append(b.node(
+            "GeometryNodeSampleIndex",
+            {"Geometry": proxy_tris, "Value": proxy_position, "Index": vertex},
+            data_type="FLOAT_VECTOR", domain="POINT",
+        ).outputs[0])
+
+    # Barycentric coordinates of the splat projected onto the triangle plane.
+    # Negative ones (projection outside the triangle) are clamped, then renormalized.
+    v0 = b.vmath("SUBTRACT", corner_pos[1], corner_pos[0])
+    v1 = b.vmath("SUBTRACT", corner_pos[2], corner_pos[0])
+    v2 = b.vmath("SUBTRACT", position, corner_pos[0])
+    d00, d01, d11 = b.vmath("DOT_PRODUCT", v0, v0), b.vmath("DOT_PRODUCT", v0, v1), b.vmath("DOT_PRODUCT", v1, v1)
+    d20, d21 = b.vmath("DOT_PRODUCT", v2, v0), b.vmath("DOT_PRODUCT", v2, v1)
+    # Math DIVIDE yields 0 for degenerate triangles, which falls back to the first corner.
+    denom = b.math("SUBTRACT", b.math("MULTIPLY", d00, d11), b.math("MULTIPLY", d01, d01))
+    bary_v = b.math("DIVIDE", b.math("SUBTRACT", b.math("MULTIPLY", d11, d20), b.math("MULTIPLY", d01, d21)), denom)
+    bary_w = b.math("DIVIDE", b.math("SUBTRACT", b.math("MULTIPLY", d00, d21), b.math("MULTIPLY", d01, d20)), denom)
+    bary_u = b.math("SUBTRACT", b.math("SUBTRACT", 1.0, bary_v), bary_w)
+    clamped = [b.math("MAXIMUM", value, 0.0) for value in (bary_u, bary_v, bary_w)]
+    total = b.math("MAXIMUM", b.math("ADD", b.math("ADD", clamped[0], clamped[1]), clamped[2]), EPSILON)
+    bary = [b.math("DIVIDE", value, total) for value in clamped]
+
+    # Every Store node evaluates its fields separately; capturing the lookup
+    # result once keeps the nearest triangle search from running per bone.
+    capture = b.node("GeometryNodeCaptureAttribute")
+    for k in range(3):
+        capture.capture_items.new("INT", f"Corner {k}")
+    for k in range(3):
+        capture.capture_items.new("FLOAT", f"Factor {k}")
+    b.set_input(capture, "Geometry", b.group_in.outputs["Geometry"])
+    for i, value in enumerate(corners + bary):
+        b.link(value, capture.inputs[2 + i])
+    corners = [capture.outputs[2 + k] for k in range(3)]
+    bary = [capture.outputs[5 + k] for k in range(3)]
+
+    geo = capture.outputs["Geometry"]
+    for bone_name in bone_names:
+        weight = None
+        for vertex, factor in zip(corners, bary):
+            corner_weight = b.node(
+                "GeometryNodeSampleIndex",
+                {"Geometry": proxy_tris, "Value": b.named_attribute(bone_name, "FLOAT"), "Index": vertex},
+                data_type="FLOAT", domain="POINT",
+            ).outputs[0]
+            term = b.math("MULTIPLY", corner_weight, factor)
+            weight = term if weight is None else b.math("ADD", weight, term)
+        geo = b.store(geo, weight_attribute_name(bone_name), weight, "FLOAT")
     b.link(geo, b.group_out.inputs["Geometry"])
     return tree
