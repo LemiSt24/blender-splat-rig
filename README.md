@@ -135,7 +135,7 @@ are partly or largely AI-generated and reviewed by a human maintainer.
 
 ## Credits
 
-The splat in the animation is "Man in Body Armor" by Erant
+The splat in the animation is "Muscular man in body armor and black pants." by Erant
 ([superspl.at/scene/5f41af30](https://superspl.at/scene/5f41af30)), licensed under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
