@@ -32,8 +32,9 @@ convention (-Y up) to Blender's Z up.
 Build an armature that fits the splat, as you would for a mesh. Then select the splat, open the
 *Splat Rig* tab in the sidebar (N), pick the armature and click **Rig Splat**.
 
-This creates a hidden proxy mesh from the splat volume, gives it automatic weights and adds two
-modifiers to the splat: one transfers the proxy weights, one deforms the splats.
+This creates a hidden proxy mesh from the splat volume, gives it automatic weights, stores the
+four strongest bone influences on every splat and adds a modifier that deforms the splats. The
+cost per splat does not depend on the number of bones, so large rigs (Rigify, Mixamo) work too.
 
 ![Splat Rig panel before rigging](docs/images/02-rig.png)
 
@@ -47,8 +48,8 @@ bones. After adding, removing or renaming bones, click **Update Bones**.
 ### 4. Paint weights
 
 **Paint Weights** switches to weight paint mode on the proxy. Ctrl+click a bone to pick its
-group. The splat updates live while you paint. **Done Painting** stores the weights on the splat,
-which keeps posing and playback fast, and selects the splat again.
+group. The splat updates while you paint; only splats near the changed part of the proxy are
+recomputed. **Done Painting** leaves weight paint mode and selects the splat again.
 
 ![Weight painting on the proxy](docs/images/04-paint.png)
 
