@@ -4,7 +4,8 @@ A Blender add-on for rigging 3D Gaussian Splats. You give splats bone weights an
 with an armature, just like a regular mesh. Splat orientation and scale (the covariance) are
 transformed correctly, not only the splat centers.
 
-> **Status:** early development, nothing usable yet.
+> **Status:** early development. The workflow below works for Blender's native splats (5.3+).
+> KIRI support and PLY export are not implemented yet.
 
 ## Goals
 
@@ -15,9 +16,28 @@ transformed correctly, not only the splat centers.
   usual tools.
 - Secondary: export deformed splats as a PLY sequence (4DGS) for SuperSplat and web viewers.
 
+## Usage
+
+1. **Import** with *File > Import > Gaussian Splat (.ply)*. This also reads PLY variants Blender
+   does not detect on its own (e.g. some SuperSplat exports with `opacity_linear`). *Upright*
+   converts the common splat convention (-Y up) to Blender's Z up.
+2. **Build an armature** that fits the splat, as you would for a mesh.
+3. Select the splat, open the *Splat Rig* tab in the sidebar (N), pick the armature and click
+   **Rig Splat**. This creates a proxy mesh from the splat volume, gives it automatic weights and
+   adds two modifiers to the splat: one transfers the proxy weights, one deforms the splats.
+4. **Pose** the armature. Position, rotation and scale of every splat follow the bones.
+5. **Paint Weights** switches to weight paint mode on the proxy (Ctrl+click a bone to pick its
+   group). The splat updates live while you paint. **Bake Weights** stores the result on the
+   splat, which makes posing and playback much faster.
+
+If automatic weights fail for parts of the proxy (thin or sparse scans), those vertices get
+weights by distance to the nearest bones and the add-on reports how many. *Proxy Radius*
+controls how thick the proxy is; larger values close holes but can glue limbs together.
+
 ## Requirements
 
-Blender 5.1 or newer. Native splat support needs Blender 5.3 or newer.
+Blender 5.1 or newer. Native splat support needs Blender 5.3 or newer, which is also the only
+version tested so far.
 
 ## Development
 

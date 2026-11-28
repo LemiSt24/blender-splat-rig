@@ -16,4 +16,4 @@ license = [
 ]
 
 [permissions]
-files = "Export deformed splats to PLY files"
+files = "Import Gaussian splat PLY files"

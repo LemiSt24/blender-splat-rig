@@ -3,10 +3,22 @@
 
 """Splat Rig: deform 3D Gaussian Splats with armatures in Blender."""
 
+import bpy
+
+from . import operators, ui
+
+_classes = ui.classes + operators.classes
+
 
 def register():
-    pass
+    for cls in _classes:
+        bpy.utils.register_class(cls)
+    bpy.types.Object.splat_rig = bpy.props.PointerProperty(type=ui.SplatRigSettings)
+    bpy.types.TOPBAR_MT_file_import.append(ui.menu_import)
 
 
 def unregister():
-    pass
+    bpy.types.TOPBAR_MT_file_import.remove(ui.menu_import)
+    del bpy.types.Object.splat_rig
+    for cls in reversed(_classes):
+        bpy.utils.unregister_class(cls)
