@@ -74,6 +74,14 @@ class RigWorkflowTest(unittest.TestCase):
         tip = read(self.evaluated(), "position", 3)[-1]
         np.testing.assert_allclose(tip, (1.0, 1.0, 0.0), atol=0.02)
 
+    def test_update_bones_keeps_rig_working(self):
+        rig.update_bones(self.splat)
+        rig.set_live_weights(self.splat, True)
+        x = read(self.splat.data, "position", 3)[:, 0]
+        lower = read(self.evaluated(), skinning.weight_attribute_name("lower"))
+        self.assertTrue(np.all(lower[x > 1.4] > 0.9))
+        self.test_pose_bends_splats()
+
     def test_bake_keeps_result_and_disables_transfer(self):
         live = read(self.evaluated(), skinning.weight_attribute_name("upper"))
         self.assertEqual(rig.bake_weights(bpy.context, self.splat), 2)

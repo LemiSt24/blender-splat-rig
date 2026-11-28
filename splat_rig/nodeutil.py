@@ -9,15 +9,25 @@ def new_geometry_tree(name, inputs=()):
 
     ``inputs`` is a sequence of (name, socket_type) tuples.
     """
+    wanted = [("Geometry", "INPUT", "NodeSocketGeometry")]
+    wanted += [(socket_name, "INPUT", socket_type) for socket_name, socket_type in inputs]
+    wanted.append(("Geometry", "OUTPUT", "NodeSocketGeometry"))
+
     tree = bpy.data.node_groups.get(name)
     if tree is None:
         tree = bpy.data.node_groups.new(name, "GeometryNodeTree")
     tree.nodes.clear()
-    tree.interface.clear()
-    tree.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
-    for socket_name, socket_type in inputs:
-        tree.interface.new_socket(socket_name, in_out="INPUT", socket_type=socket_type)
-    tree.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+    current = [
+        (item.name, item.in_out, item.socket_type)
+        for item in tree.interface.items_tree
+        if item.item_type == "SOCKET"
+    ]
+    # Recreating sockets gives them new identifiers, which would drop the
+    # values modifiers store for them, so keep a matching interface.
+    if current != wanted:
+        tree.interface.clear()
+        for socket_name, in_out, socket_type in wanted:
+            tree.interface.new_socket(socket_name, in_out=in_out, socket_type=socket_type)
     return tree
 
 
@@ -76,7 +86,8 @@ class Builder:
             self.set_input(node, 1, b)
         if scale is not None:
             self.set_input(node, "Scale", scale)
-        return node.outputs[0]
+        scalar_ops = {"DOT_PRODUCT", "LENGTH", "DISTANCE"}
+        return node.outputs["Value"] if op in scalar_ops else node.outputs["Vector"]
 
     def named_attribute(self, name, data_type):
         return self.node(

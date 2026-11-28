@@ -33,6 +33,13 @@ def update_bones(splat):
     weights_name, skin_name = _group_names(settings.armature)
     build_transfer_group(weights_name, bones)
     build_skinning_group(skin_name, bones)
+    for mod_name, input_name, value in (
+        (WEIGHTS_MODIFIER, "Proxy", settings.proxy),
+        (SKIN_MODIFIER, "Armature", settings.armature),
+    ):
+        mod = splat.modifiers.get(mod_name)
+        if mod is not None:
+            set_modifier_input(mod, input_name, value)
     return bones
 
 
