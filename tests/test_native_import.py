@@ -6,9 +6,11 @@ import unittest
 
 import bpy
 
+import helpers
 from make_synthetic_splat import write_row
 
 
+@helpers.skip_without_native
 class NativeImportTest(unittest.TestCase):
     def setUp(self):
         bpy.ops.wm.read_factory_settings(use_empty=True)

@@ -77,10 +77,11 @@ def build_transfer_group(name, bone_names):
     for k in range(3):
         capture.capture_items.new("FLOAT", f"Factor {k}")
     b.set_input(capture, "Geometry", b.group_in.outputs["Geometry"])
-    for i, value in enumerate(corners + bary):
-        b.link(value, capture.inputs[2 + i])
-    corners = [capture.outputs[2 + k] for k in range(3)]
-    bary = [capture.outputs[5 + k] for k in range(3)]
+    for k in range(3):
+        b.link(corners[k], capture.inputs[f"Corner {k}"])
+        b.link(bary[k], capture.inputs[f"Factor {k}"])
+    corners = [capture.outputs[f"Corner {k}"] for k in range(3)]
+    bary = [capture.outputs[f"Factor {k}"] for k in range(3)]
 
     geo = capture.outputs["Geometry"]
     for bone_name in bone_names:

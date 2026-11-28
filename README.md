@@ -4,8 +4,8 @@ A Blender add-on for rigging 3D Gaussian Splats. You give splats bone weights an
 with an armature, just like a regular mesh. Splat orientation and scale (the covariance) are
 transformed correctly, not only the splat centers.
 
-> **Status:** early development. The workflow below works for Blender's native splats (5.3+).
-> KIRI support and PLY export are not implemented yet.
+> **Status:** early development. Rigging works for Blender's native splats (5.3+) and for
+> KIRI 3DGS Render meshes (5.1+). PLY export is not implemented yet.
 
 ## Goals
 
@@ -30,14 +30,20 @@ transformed correctly, not only the splat centers.
    group). The splat updates live while you paint. **Bake Weights** stores the result on the
    splat, which makes posing and playback much faster.
 
+### KIRI 3DGS Render
+
+Import with KIRI as usual, using the *Verts* mode, then continue with step 2. The rig works on
+KIRI's mesh and places its modifiers before KIRI's, so KIRI renders the deformed splats.
+KIRI's face based objects and its realtime viewport objects cannot be rigged; the panel says
+so when one of them is selected.
+
 If automatic weights fail for parts of the proxy (thin or sparse scans), those vertices get
 weights by distance to the nearest bones and the add-on reports how many. *Proxy Radius*
 controls how thick the proxy is; larger values close holes but can glue limbs together.
 
 ## Requirements
 
-Blender 5.1 or newer. Native splat support needs Blender 5.3 or newer, which is also the only
-version tested so far.
+Blender 5.1 or newer. Native splats need Blender 5.3 or newer. The test suite runs on 5.1 and 5.3.
 
 ## Development
 

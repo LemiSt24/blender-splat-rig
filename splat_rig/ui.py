@@ -3,7 +3,7 @@
 import bpy
 from bpy.props import FloatProperty, PointerProperty
 
-from . import rig
+from . import importer, layouts, rig
 
 
 class SplatRigSettings(bpy.types.PropertyGroup):
@@ -36,8 +36,16 @@ class SPLATRIG_PT_main(bpy.types.Panel):
         layout = self.layout
         obj = context.active_object
         if not rig.is_splat(obj):
-            layout.label(text="Select a Gaussian splat")
-            layout.operator("splat_rig.import_ply", icon="IMPORT")
+            reason = layouts.unsupported_reason(obj)
+            if reason:
+                col = layout.column(align=True)
+                col.alert = True
+                for line in reason.split(". "):
+                    col.label(text=line)
+            else:
+                layout.label(text="Select a Gaussian splat")
+            if importer.has_native_splats():
+                layout.operator("splat_rig.import_ply", icon="IMPORT")
             return
 
         settings = obj.splat_rig
@@ -63,7 +71,8 @@ class SPLATRIG_PT_main(bpy.types.Panel):
 
 
 def menu_import(self, context):
-    self.layout.operator("splat_rig.import_ply", text="Gaussian Splat (.ply)")
+    if importer.has_native_splats():
+        self.layout.operator("splat_rig.import_ply", text="Gaussian Splat (.ply)")
 
 
 classes = (SplatRigSettings, SPLATRIG_PT_main)

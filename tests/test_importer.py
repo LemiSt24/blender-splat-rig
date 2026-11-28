@@ -7,6 +7,7 @@ import unittest
 import bpy
 import numpy as np
 
+import helpers
 from make_synthetic_splat import write_row
 from splat_rig import importer
 
@@ -35,6 +36,7 @@ class ImporterTest(unittest.TestCase):
         with self.assertRaisesRegex(importer.SplatFormatError, "Compressed"):
             importer.classify(self.path("c.ply"))
 
+    @helpers.skip_without_native
     def test_supersplat_variant_imports_as_splat(self):
         write_row(self.path("soldier.ply"), count=5, supersplat=True)
         obj = importer.import_splat(bpy.context, self.path("soldier.ply"))
@@ -44,11 +46,18 @@ class ImporterTest(unittest.TestCase):
         expected = 1.0 / (1.0 + math.exp(-3.0))  # generator writes logit 3.0
         np.testing.assert_allclose(alpha, expected, atol=1e-5)
 
+    @helpers.skip_without_native
     def test_upright_rotates_object_not_data(self):
         write_row(self.path("row.ply"), count=5)
         obj = importer.import_splat(bpy.context, self.path("row.ply"), upright=True)
         self.assertAlmostEqual(obj.rotation_euler.x, -math.pi / 2, places=5)
         self.assertEqual(tuple(obj.data.attributes["rotation"].data[0].value), (1.0, 0.0, 0.0, 0.0))
+
+    @unittest.skipIf(helpers.HAS_NATIVE_SPLATS, "only relevant before Blender 5.3")
+    def test_clear_error_without_native_splats(self):
+        write_row(self.path("row.ply"), count=5)
+        with self.assertRaisesRegex(importer.SplatFormatError, "5.3"):
+            importer.import_splat(bpy.context, self.path("row.ply"))
 
 
 if __name__ == "__main__":

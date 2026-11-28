@@ -93,8 +93,16 @@ def convert_to_standard(src, dst):
         out.tofile(f)
 
 
+def has_native_splats():
+    return "type" in bpy.types.PointCloud.bl_rna.properties
+
+
 def import_splat(context, path, upright=True):
     """Import a splat PLY and return the new object."""
+    if not has_native_splats():
+        raise SplatFormatError(
+            "Native Gaussian splats need Blender 5.3 or newer. Import with KIRI 3DGS Render instead"
+        )
     kind = classify(path)
     axes = {"forward_axis": "Z", "up_axis": "NEGATIVE_Y"} if upright else {}
     if kind == "standard":

@@ -9,6 +9,7 @@ We transform the columns of R S by M, then the SVD (U, s, V) of the result
 gives the new rotation U and scale s, because Sigma' = U diag(s)^2 U^T.
 """
 
+from . import layouts
 from .nodeutil import Builder, new_geometry_tree
 
 WEIGHT_PREFIX = "w:"
@@ -19,15 +20,18 @@ def weight_attribute_name(bone_name):
     return WEIGHT_PREFIX + bone_name
 
 
-def build_skinning_group(name, bone_names):
+def build_skinning_group(name, bone_names, layout=layouts.NATIVE):
     """Create (or rebuild) a node group that skins splats with the given bones."""
-    tree = new_geometry_tree(name, [("Armature", "NodeSocketObject")])
+    # "Pose Source" is not read by any node. It takes a mesh deformed by the
+    # armature (the proxy), which makes the depsgraph evaluate the pose first.
+    # Bone Info alone does not order that reliably in Blender 5.3, so the splat
+    # sometimes showed the previous pose.
+    tree = new_geometry_tree(name, [("Armature", "NodeSocketObject"), ("Pose Source", "NodeSocketObject")])
     b = Builder(tree)
     armature = b.group_in.outputs["Armature"]
 
     position = b.node("GeometryNodeInputPosition").outputs[0]
-    rotation = b.named_attribute("rotation", "QUATERNION")
-    scale = b.named_attribute("scale", "FLOAT_VECTOR")
+    rotation, scale = layouts.read_rotation_scale(b, layout)
 
     # Columns of R S (the splat's principal axes scaled by its radii).
     sep_scale = b.node("ShaderNodeSeparateXYZ", {"Vector": scale})
@@ -112,16 +116,16 @@ def build_skinning_group(name, bone_names):
     for socket_type, item_name, _ in items:
         capture.capture_items.new(socket_type, item_name)
     b.set_input(capture, "Geometry", b.group_in.outputs["Geometry"])
-    for i, (_, _, value) in enumerate(items):
-        b.link(value, capture.inputs[2 + i])
-    out = {item_name: capture.outputs[2 + i] for i, (_, item_name, _) in enumerate(items)}
+    # Address items by name: the built-in sockets differ between Blender versions.
+    for _, item_name, value in items:
+        b.link(value, capture.inputs[item_name])
+    out = {item_name: capture.outputs[item_name] for _, item_name, _ in items}
     sel = out["Weighted"]
 
     geo = b.node(
         "GeometryNodeSetPosition",
         {"Geometry": capture.outputs["Geometry"], "Selection": sel, "Position": out["New Position"]},
     ).outputs[0]
-    geo = b.store(geo, "rotation", out["New Rotation"], "QUATERNION", selection=sel)
-    geo = b.store(geo, "scale", out["New Scale"], "FLOAT_VECTOR", selection=sel)
+    geo = layouts.write_rotation_scale(b, geo, layout, out["New Rotation"], out["New Scale"], sel)
     b.link(geo, b.group_out.inputs["Geometry"])
     return tree

@@ -2,92 +2,83 @@
 """End-to-end workflow: rig a synthetic splat row with a two bone chain."""
 
 import math
-import tempfile
 import unittest
 
 import bpy
 import numpy as np
 
+import helpers
 import splat_rig
-from make_synthetic_splat import write_row
-from splat_rig import proxy, rig, skinning
+from splat_rig import layouts, proxy, rig, skinning
 
 
-def read(data, name, width=1):
-    attr = data.attributes[name]
-    out = np.empty(len(attr.data) * width, dtype=np.float32)
-    attr.data.foreach_get("vector" if width == 3 else "value", out)
-    return out.reshape(-1, width) if width > 1 else out
+def setUpModule():
+    splat_rig.register()
 
 
-class RigWorkflowTest(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        splat_rig.register()
+def tearDownModule():
+    splat_rig.unregister()
 
-    @classmethod
-    def tearDownClass(cls):
-        splat_rig.unregister()
+
+class RigWorkflowTests:
+    """Mixin; subclasses set ``layout``."""
+
+    layout = None
 
     def setUp(self):
         bpy.ops.wm.read_factory_settings(use_empty=True)
-        with tempfile.TemporaryDirectory() as tmp:
-            write_row(f"{tmp}/row.ply", count=41, length=2.0)
-            bpy.ops.wm.ply_import(filepath=f"{tmp}/row.ply")
-        self.splat = bpy.context.selected_objects[0]
-
-        arm_data = bpy.data.armatures.new("Arm")
-        self.arm = bpy.data.objects.new("Arm", arm_data)
-        bpy.context.scene.collection.objects.link(self.arm)
-        bpy.context.view_layer.objects.active = self.arm
-        bpy.ops.object.mode_set(mode="EDIT")
-        upper = arm_data.edit_bones.new("upper")
-        upper.head, upper.tail = (0, 0, 0), (1, 0, 0)
-        lower = arm_data.edit_bones.new("lower")
-        lower.head, lower.tail = (1, 0, 0), (2, 0, 0)
-        lower.parent = upper
-        lower.use_connect = True
-        bpy.ops.object.mode_set(mode="OBJECT")
+        self.splat = helpers.make_row(self.layout)
+        self.prepare()
+        self.arm = helpers.make_two_bone_armature()
         # The row is sparse (5 cm spacing), so pick a radius that closes the gaps.
         self.info = rig.rig_splat(bpy.context, self.splat, self.arm, radius=0.04)
 
+    def prepare(self):
+        pass
+
     def evaluated(self):
         return self.splat.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
+
+    def rest_x(self):
+        return helpers.read(self.splat.data, "position", 3)[:, 0]
 
     def test_proxy_is_one_closed_island(self):
         self.assertEqual(self.info["islands"], 1)
         labels = proxy.island_labels(self.splat.splat_rig.proxy.data)
         self.assertEqual(len(np.unique(labels)), 1)
 
-    def test_live_weights_follow_bones(self):
-        data = self.evaluated()
-        x = read(self.splat.data, "position", 3)[:, 0]
-        upper = read(data, skinning.weight_attribute_name("upper"))
-        lower = read(data, skinning.weight_attribute_name("lower"))
+    def test_weights_follow_bones(self):
+        x = self.rest_x()
+        upper = helpers.read(self.splat.data, skinning.weight_attribute_name("upper"))
+        lower = helpers.read(self.splat.data, skinning.weight_attribute_name("lower"))
         self.assertTrue(np.all(upper[x < 0.6] > 0.9))
         self.assertTrue(np.all(lower[x > 1.4] > 0.9))
 
     def test_pose_bends_splats(self):
-        pb = self.arm.pose.bones["lower"]
-        pb.rotation_mode = "XYZ"
-        pb.rotation_euler = (0, 0, math.radians(90))
-        tip = read(self.evaluated(), "position", 3)[-1]
+        helpers.pose_bend(self.arm)
+        tip = helpers.read(self.evaluated(), "position", 3)[-1]
         np.testing.assert_allclose(tip, (1.0, 1.0, 0.0), atol=0.02)
+
+    def test_every_pose_change_is_picked_up(self):
+        # Regression: without a pose source the splat sometimes kept the previous pose.
+        for step in range(1, 13):
+            angle = math.radians(7.5 * step)
+            helpers.pose_bend(self.arm, math.degrees(angle))
+            tip = helpers.read(self.evaluated(), "position", 3)[-1]
+            np.testing.assert_allclose(tip, (1 + math.cos(angle), math.sin(angle), 0.0), atol=0.02)
 
     def test_update_bones_keeps_rig_working(self):
         rig.update_bones(self.splat)
         rig.set_live_weights(self.splat, True)
-        x = read(self.splat.data, "position", 3)[:, 0]
-        lower = read(self.evaluated(), skinning.weight_attribute_name("lower"))
-        self.assertTrue(np.all(lower[x > 1.4] > 0.9))
         self.test_pose_bends_splats()
 
-    def test_bake_keeps_result_and_disables_transfer(self):
-        live = read(self.evaluated(), skinning.weight_attribute_name("upper"))
+    def test_bake_matches_live_transfer(self):
+        rig.set_live_weights(self.splat, True)
+        name = skinning.weight_attribute_name("upper")
+        before = helpers.read(self.splat.data, name).copy()
         self.assertEqual(rig.bake_weights(bpy.context, self.splat), 2)
         self.assertFalse(self.splat.modifiers[rig.WEIGHTS_MODIFIER].show_viewport)
-        baked = read(self.splat.data, skinning.weight_attribute_name("upper"))
-        np.testing.assert_allclose(baked, live, atol=1e-6)
+        np.testing.assert_allclose(helpers.read(self.splat.data, name), before, atol=1e-6)
 
     def test_unrig_cleans_up(self):
         proxy_name = self.splat.splat_rig.proxy.name
@@ -95,7 +86,41 @@ class RigWorkflowTest(unittest.TestCase):
         self.assertFalse(rig.is_rigged(self.splat))
         self.assertNotIn(proxy_name, bpy.data.objects)
         self.assertIsNone(self.splat.parent)
+        self.assertFalse(any(m.name.startswith("SplatRig") for m in self.splat.modifiers))
         self.assertFalse(any(a.name.startswith(skinning.WEIGHT_PREFIX) for a in self.splat.data.attributes))
+
+
+@helpers.skip_without_native
+class NativeRigWorkflowTest(RigWorkflowTests, unittest.TestCase):
+    layout = layouts.NATIVE
+
+
+class KiriRigWorkflowTest(RigWorkflowTests, unittest.TestCase):
+    layout = layouts.KIRI
+
+    def prepare(self):
+        helpers.add_fake_kiri_render(self.splat)
+
+    def evaluated(self):
+        # Read the deformed points, not the render geometry KIRI's modifier builds.
+        render = self.splat.modifiers["KIRI_3DGS_Render_GN"]
+        render.show_viewport = False
+        try:
+            return super().evaluated()
+        finally:
+            render.show_viewport = True
+
+    def test_rig_modifiers_run_before_render(self):
+        names = [m.name for m in self.splat.modifiers]
+        expected = [rig.WEIGHTS_MODIFIER, rig.SKIN_MODIFIER, "KIRI_3DGS_Render_GN"]
+        self.assertEqual(names, expected)
+
+    def test_render_geometry_follows_pose(self):
+        helpers.pose_bend(self.arm)
+        data = self.splat.evaluated_get(bpy.context.evaluated_depsgraph_get()).data
+        positions = np.array([v.co[:] for v in data.vertices])
+        self.assertEqual(len(positions), 8 * len(self.splat.data.vertices))
+        np.testing.assert_allclose(positions.max(axis=0)[1], 1.0, atol=0.03)
 
 
 if __name__ == "__main__":

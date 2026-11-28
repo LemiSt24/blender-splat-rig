@@ -1,0 +1,119 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Shared test fixtures: splat rows in the supported layouts."""
+
+import math
+import tempfile
+import unittest
+
+import bpy
+import numpy as np
+
+from make_synthetic_splat import write_row
+from splat_rig import layouts
+
+HAS_NATIVE_SPLATS = "type" in bpy.types.PointCloud.bl_rna.properties
+skip_without_native = unittest.skipUnless(HAS_NATIVE_SPLATS, "native splats need Blender 5.3+")
+
+
+def read(data, name, width=1):
+    attr = data.attributes[name]
+    prop = {1: "value", 3: "vector", 4: "value"}[width]
+    if attr.data_type == "FLOAT4":
+        prop = "vector"
+    out = np.empty(len(attr.data) * width, dtype=np.float32)
+    attr.data.foreach_get(prop, out)
+    return out.reshape(-1, width) if width > 1 else out
+
+
+def make_native_row(count=41, length=2.0):
+    with tempfile.TemporaryDirectory() as tmp:
+        write_row(f"{tmp}/row.ply", count=count, length=length)
+        bpy.ops.wm.ply_import(filepath=f"{tmp}/row.ply")
+    obj = bpy.context.selected_objects[0]
+    obj.rotation_euler = (0, 0, 0)
+    return obj
+
+
+def make_kiri_row(count=41, length=2.0, seed=0):
+    """Mesh like KIRI 3DGS Render creates: vertices with raw PLY attributes."""
+    rng = np.random.default_rng(seed)
+    step = length / (count - 1)
+    positions = np.column_stack([np.arange(count) * step, np.zeros(count), np.zeros(count)])
+    mesh = bpy.data.meshes.new("KiriRow")
+    mesh.from_pydata(positions.tolist(), [], [])
+    # KIRI keeps the raw values: rotations are not normalized, scales are logarithmic.
+    quats = rng.normal(size=(count, 4))
+    quats *= rng.uniform(0.5, 2.0, size=(count, 1)) / np.linalg.norm(quats, axis=1, keepdims=True)
+    log_scale = np.log(np.column_stack([np.full(count, step * 0.8), np.full(count, step * 0.2), np.full(count, step * 0.3)]))
+    values = {"opacity": np.full(count, 3.0), "f_dc_0": np.zeros(count), "f_dc_1": np.zeros(count), "f_dc_2": np.zeros(count)}
+    values.update({name: quats[:, i] for i, name in enumerate(layouts.KIRI_ROTATION)})
+    values.update({name: log_scale[:, i] for i, name in enumerate(layouts.KIRI_SCALE)})
+    for name, column in values.items():
+        mesh.attributes.new(name, "FLOAT", "POINT").data.foreach_set("value", column.astype(np.float32))
+    obj = bpy.data.objects.new("KiriRow", mesh)
+    obj["3DGS_Mesh_Type"] = "vert"
+    bpy.context.scene.collection.objects.link(obj)
+    return obj
+
+
+def make_row(layout, **kwargs):
+    return make_native_row(**kwargs) if layout == layouts.NATIVE else make_kiri_row(**kwargs)
+
+
+def rotation_scale(data, layout):
+    """Normalized (w, x, y, z) quaternions and linear scales of all splats."""
+    if layout == layouts.NATIVE:
+        return read(data, "rotation", 4), read(data, "scale", 3)
+    quats = np.column_stack([read(data, name) for name in layouts.KIRI_ROTATION])
+    quats /= np.linalg.norm(quats, axis=1, keepdims=True)
+    scale = np.exp(np.column_stack([read(data, name) for name in layouts.KIRI_SCALE]))
+    return quats, scale
+
+
+def add_fake_kiri_render(obj):
+    """Stand-in for KIRI's render modifier: replaces every point with a small cube."""
+    tree = bpy.data.node_groups.new("Fake KIRI Render", "GeometryNodeTree")
+    tree.interface.new_socket("Geometry", in_out="INPUT", socket_type="NodeSocketGeometry")
+    tree.interface.new_socket("Geometry", in_out="OUTPUT", socket_type="NodeSocketGeometry")
+    group_in, group_out = tree.nodes.new("NodeGroupInput"), tree.nodes.new("NodeGroupOutput")
+    cube = tree.nodes.new("GeometryNodeMeshCube")
+    cube.inputs["Size"].default_value = (0.01, 0.01, 0.01)
+    instance = tree.nodes.new("GeometryNodeInstanceOnPoints")
+    realize = tree.nodes.new("GeometryNodeRealizeInstances")
+    tree.links.new(group_in.outputs[0], instance.inputs["Points"])
+    tree.links.new(cube.outputs[0], instance.inputs["Instance"])
+    tree.links.new(instance.outputs[0], realize.inputs[0])
+    tree.links.new(realize.outputs[0], group_out.inputs[0])
+    obj.modifiers.new("KIRI_3DGS_Render_GN", "NODES").node_group = tree
+
+
+def make_two_bone_armature():
+    arm_data = bpy.data.armatures.new("Arm")
+    arm = bpy.data.objects.new("Arm", arm_data)
+    bpy.context.scene.collection.objects.link(arm)
+    bpy.context.view_layer.objects.active = arm
+    bpy.ops.object.mode_set(mode="EDIT")
+    upper = arm_data.edit_bones.new("upper")
+    upper.head, upper.tail = (0, 0, 0), (1, 0, 0)
+    lower = arm_data.edit_bones.new("lower")
+    lower.head, lower.tail = (1, 0, 0), (2, 0, 0)
+    lower.parent = upper
+    lower.use_connect = True
+    bpy.ops.object.mode_set(mode="OBJECT")
+    return arm
+
+
+def make_pose_source(arm):
+    """Mesh deformed by ``arm``; stands in for the proxy as the skinning's pose source."""
+    mesh = bpy.data.meshes.new("PoseSource")
+    mesh.from_pydata([(0, 0, 0)], [], [])
+    obj = bpy.data.objects.new("PoseSource", mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    obj.modifiers.new("Armature", "ARMATURE").object = arm
+    return obj
+
+
+def pose_bend(arm, degrees=90):
+    pb = arm.pose.bones["lower"]
+    pb.rotation_mode = "XYZ"
+    pb.rotation_euler = (0, 0, math.radians(degrees))

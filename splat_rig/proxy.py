@@ -26,25 +26,35 @@ def _volume_mesh(context, splat, radius, voxel_size):
     tree = new_geometry_tree("SplatRig Proxy Volume", [("Object", "NodeSocketObject")])
     b = Builder(tree)
     info = b.node("GeometryNodeObjectInfo", {"Object": b.group_in.outputs["Object"]}, transform_space="RELATIVE")
+    # KIRI splats are mesh vertices; native splats are point cloud points.
+    as_points = b.node("GeometryNodeMeshToPoints", {"Mesh": info.outputs["Geometry"]}).outputs[0]
+    points = b.node("GeometryNodeJoinGeometry")
+    b.link(info.outputs["Geometry"], points.inputs[0])
+    b.link(as_points, points.inputs[0])
     volume = b.node(
         "GeometryNodePointsToVolume",
-        {"Points": info.outputs["Geometry"], "Resolution Mode": "Size", "Voxel Size": voxel_size, "Radius": radius},
+        {"Points": points.outputs[0], "Resolution Mode": "Size", "Voxel Size": voxel_size, "Radius": radius},
     )
     mesh = b.node("GeometryNodeVolumeToMesh", {"Volume": volume.outputs[0]})
     b.link(mesh.outputs[0], b.group_out.inputs["Geometry"])
 
+    # Read the splat's original data: its own modifiers (e.g. KIRI render
+    # instancing) would otherwise turn every splat into a little mesh.
+    source = bpy.data.objects.new("SplatRig Proxy Source", splat.data)
     helper = bpy.data.objects.new("SplatRig Proxy Helper", bpy.data.meshes.new("SplatRig Proxy Helper"))
-    context.scene.collection.objects.link(helper)
-    helper.matrix_world = splat.matrix_world
+    for obj in (source, helper):
+        context.scene.collection.objects.link(obj)
+        obj.matrix_world = splat.matrix_world
     mod = helper.modifiers.new("Volume", "NODES")
     mod.node_group = tree
-    set_modifier_input(mod, "Object", splat)
+    set_modifier_input(mod, "Object", source)
     try:
         depsgraph = context.evaluated_depsgraph_get()
         return bpy.data.meshes.new_from_object(helper.evaluated_get(depsgraph))
     finally:
         helper_mesh = helper.data
         bpy.data.objects.remove(helper)
+        bpy.data.objects.remove(source)
         bpy.data.meshes.remove(helper_mesh)
         bpy.data.node_groups.remove(tree)
 
