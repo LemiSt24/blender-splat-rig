@@ -3,7 +3,7 @@
 
 import bpy
 
-from . import frames, layouts, live, weights
+from . import autorig, frames, layouts, live, weights
 from . import proxy as proxy_mod
 from .nodeutil import set_modifier_input
 from .skinning import build_skinning_group, skin_group_name
@@ -56,11 +56,29 @@ def update_bones(context, splat):
     return bones
 
 
+def _edited_reference_proxy(splat):
+    """A copy of the auto-rig mesh if the user edited it, e.g. to cut a hand off the body."""
+    reference = splat.splat_rig.autorig_reference
+    if reference is None or not reference.get(autorig.EDITED):
+        return None
+    if reference.mode == "EDIT":
+        reference.update_from_editmode()
+    proxy = bpy.data.objects.new(f"{splat.name} Proxy", reference.data.copy())
+    proxy.data.name = proxy.name
+    for collection in splat.users_collection:
+        collection.objects.link(proxy)
+    proxy.matrix_world = reference.matrix_world
+    proxy.display_type = "WIRE"
+    proxy.hide_render = True
+    return proxy
+
+
 def rig_splat(context, splat, armature, radius=0.0, proxy=None):
     """Create proxy, weights and the skin modifier. Returns a dict with info for reporting.
 
     ``proxy`` may be a mesh that already has skin weights for ``armature``,
-    e.g. from an auto-rigger; it is then used instead of building one.
+    e.g. from an auto-rigger; it is then used instead of building one. Without
+    it, a hand-edited auto-rig mesh is used as the proxy shape if there is one.
     """
     settings = splat.splat_rig
     settings.armature = armature
@@ -68,7 +86,11 @@ def rig_splat(context, splat, armature, radius=0.0, proxy=None):
     islands = fallback = 0
     settings.proxy_owned = proxy is None
     if proxy is None:
-        proxy, islands = proxy_mod.build_proxy(context, splat, radius=radius or None)
+        if context.mode != "OBJECT":
+            bpy.ops.object.mode_set(mode="OBJECT")
+        proxy = _edited_reference_proxy(splat)
+        if proxy is None:
+            proxy, islands = proxy_mod.build_proxy(context, splat, radius=radius or None)
         proxy_mod.add_rest_modifier(proxy)
         fallback = proxy_mod.assign_weights(context, proxy, armature)
     else:

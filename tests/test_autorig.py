@@ -138,6 +138,27 @@ class AutoRigRoundTripTest(unittest.TestCase):
             written = sum(1 for line in f if line.startswith("v "))
         self.assertEqual(written, edited)
 
+    def test_rig_splat_uses_the_edited_mesh(self):
+        self.assertEqual(bpy.ops.splat_rig.edit_autorig(), {"FINISHED"})
+        reference = self.splat.splat_rig.autorig_reference
+        bpy.ops.object.mode_set(mode="OBJECT")
+        import bmesh
+        bm = bmesh.new()
+        bm.from_mesh(reference.data)
+        bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.y > 0.15], context="VERTS")
+        bm.to_mesh(reference.data)
+        bm.free()
+        edited = len(reference.data.vertices)
+        self.splat.splat_rig.armature = helpers.make_two_bone_armature()
+        bpy.context.view_layer.objects.active = self.splat
+        self.assertEqual(bpy.ops.splat_rig.rig(), {"FINISHED"})
+        proxy = self.splat.splat_rig.proxy
+        self.assertNotEqual(proxy, reference)
+        self.assertEqual(len(proxy.data.vertices), edited)
+        self.assertTrue(self.splat.splat_rig.proxy_owned)
+        rig.unrig(self.splat)
+        self.assertIn(reference.name, bpy.data.objects)
+
     def test_obj_export(self):
         path = os.path.join(self.tmp.name, "out.obj")
         self.assertEqual(bpy.ops.splat_rig.export_autorig(filepath=path), {"FINISHED"})
