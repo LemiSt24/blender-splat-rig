@@ -49,7 +49,7 @@ blender -b --factory-startup --python tests/run_tests.py
 python tools/make_synthetic_splat.py test_data/row.ply
 
 # build the extension package
-blender --command extension build --source-dir splat_rig --output-dir build
+mkdir -p build && blender --command extension build --source-dir splat_rig --output-dir build
 ```
 
 Put your own test splats (uncompressed `.ply`) in `test_data/`. This folder is ignored by git.
