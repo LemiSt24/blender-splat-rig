@@ -1,0 +1,10 @@
+# Local test assets (e.g. SuperSplat exports), never commit
+test_data/*
+!test_data/README.md
+
+# Generated
+build/
+*.zip
+__pycache__/
+*.pyc
+*.blend1
