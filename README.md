@@ -7,7 +7,7 @@ harmonics) turns with the splats.
 
 ![A Gaussian splat walking with an animation from Mixamo](docs/images/walk.gif)
 
-*A captured splat, rigged with Mixamo through this add-on and playing a Mixamo walk cycle,
+*A Gaussian splat, rigged through Mixamo with this add-on and playing a Mixamo walk cycle,
 rendered in Blender.*
 
 > **Status:** early development. Rigging and PLY export work for Blender's native splats (5.3+)
