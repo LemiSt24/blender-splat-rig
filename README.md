@@ -41,6 +41,10 @@ This creates a hidden proxy mesh from the splat volume, gives it automatic weigh
 four strongest bone influences on every splat and adds a modifier that deforms the splats. The
 cost per splat does not depend on the number of bones, so large rigs (Rigify, Mixamo) work too.
 
+If a hand touches the body in the scan, the proxy joins them there and the hand drags part of
+the body along. Click **Edit Auto-Rig Mesh** first, cut the contact apart (delete a few faces or
+use the knife) and then click **Rig Splat**: an edited mesh is used as the proxy.
+
 ![Splat Rig panel before rigging](docs/images/02-rig.png)
 
 ### No armature yet? Auto-rig with Mixamo
@@ -64,7 +68,8 @@ can do it, including skin weights, and the add-on brings the result back onto th
 Auto-riggers work best with a T-pose or A-pose; splats captured in other poses may need manual
 bones instead. If a hand touches the body in the scan, the exported mesh joins them there and the
 auto-rigger may get the arm wrong: click **Edit Auto-Rig Mesh**, cut the contact apart (delete a
-few faces or use the knife), then export again with *Rebuild Mesh* off.
+few faces or use the knife), then export again with *Rebuild Mesh* off. The splat in the
+animation above needed this for its fingertips, which rest on the trousers.
 
 ### 3. Pose
 
@@ -83,12 +88,12 @@ recomputed. **Done Painting** leaves weight paint mode and selects the splat aga
 
 If automatic weights fail for parts of the proxy (thin or sparse scans), those vertices get
 weights by distance to the nearest bones and the add-on reports how many. The proxy adapts to
-the splat: each splat adds a sphere of its own size, larger where splats are sparse, faint haze
-splats are left out, the hollow inside is filled, thin bridges are cut, small holes are closed and
-the surface is smoothed, so the result is one clean surface and limbs close to the body stay
-separate. *Proxy Radius* caps the
-sphere size: lower it (e.g. to 0.5% of the height) for dense scans whose limbs still stick to the
-body, raise it for sparse scans with holes.
+the splat: every splat adds a few small spheres along its flat disc, larger where splats are
+sparse; faint haze and isolated floaters are left out, the hollow inside is filled, thin bridges
+are cut, small holes are closed and the surface is smoothed, so the result is one clean surface
+and limbs close to the body stay separate. *Proxy Radius* caps the sphere size: lower it (e.g. to
+0.5% of the height) for dense scans whose limbs still stick to the body, raise it for sparse
+scans with holes.
 
 ### 5. Export
 
@@ -135,12 +140,8 @@ are partly or largely AI-generated and reviewed by a human maintainer.
 
 ## Credits
 
-The splat in the animation is "Muscular man in body armor and black pants." by Erant
-([superspl.at/scene/5f41af30](https://superspl.at/scene/5f41af30)), licensed under
-[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-
-The splat in the screenshots is "Soldier" by Joel Junior
-([superspl.at/scene/f373b0ca](https://superspl.at/scene/f373b0ca)), licensed under
+The splat in the animation and the screenshots is "Muscular man in body armor and black pants."
+by Erant ([superspl.at/scene/5f41af30](https://superspl.at/scene/5f41af30)), licensed under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 The walk cycle in the animation is from [Mixamo](https://www.mixamo.com).
