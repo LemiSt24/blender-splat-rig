@@ -78,6 +78,13 @@ bones. After adding, removing or renaming bones, click **Update Bones**.
 
 ![A posed splat and the panel of a rigged splat](docs/images/03-pose.png)
 
+**Preserve Volume** blends the bone rotations as dual quaternions, like the Armature modifier
+option of the same name. Plain linear blending makes a strongly twisted joint collapse (the
+"candy wrapper" effect); with this option on, limbs keep their thickness. It gives the same
+result as the Armature modifier, including scaled bones, and costs about 20% more time per pose.
+
+![A forearm twisted by 150 degrees: linear blending collapses at the elbow, Preserve Volume does not](docs/images/preserve-volume.png)
+
 ### 4. Paint weights
 
 **Paint Weights** switches to weight paint mode on the proxy. Ctrl+click a bone to pick its
