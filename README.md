@@ -38,6 +38,27 @@ cost per splat does not depend on the number of bones, so large rigs (Rigify, Mi
 
 ![Splat Rig panel before rigging](docs/images/02-rig.png)
 
+### No armature yet? Auto-rig with Mixamo
+
+Placing bones by hand is the slow part. An auto-rigger such as [Mixamo](https://www.mixamo.com)
+can do it, including skin weights, and the add-on brings the result back onto the splat:
+
+1. Select the splat and click **Export for Auto-Rigging** in the *Splat Rig* panel. This writes a
+   closed mesh of the splat (FBX or OBJ). Set *Character Faces* to the direction the character
+   looks in Blender, so the file faces the front as auto-riggers expect.
+2. On mixamo.com, *Upload Character*, place the markers (chin, wrists, elbows, knees, groin) and
+   download the result as FBX *with skin* in its original pose (not T-pose), so its rest pose
+   matches the splat.
+3. In Blender, *File > Import > FBX* the download. Select the splat, pick the imported armature in
+   the panel and click **Rig with Auto-Rig Result**. The add-on aligns armature and mesh to the
+   splat (scale, position and turn are found automatically) and uses the auto-rigger's weighted
+   mesh as the proxy.
+4. For animations, download them from Mixamo as FBX *without skin*, import them and click
+   **Apply Animation From** on the rigged splat. The imported armature is removed afterwards.
+
+Auto-riggers work best with a T-pose or A-pose; splats captured in other poses may need manual
+bones instead.
+
 ### 3. Pose
 
 Pose the armature. Position, rotation, scale and view dependent color of every splat follow the
