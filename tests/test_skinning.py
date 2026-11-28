@@ -9,7 +9,7 @@ import numpy as np
 from mathutils import Euler
 
 import helpers
-from splat_rig import layouts, skinning
+from splat_rig import frames, layouts, skinning
 from splat_rig.nodeutil import set_modifier_input
 
 
@@ -50,10 +50,10 @@ class SkinningTests:
             attr.data.foreach_set("value", w.astype(np.float32))
 
         group = skinning.build_skinning_group("SplatSkin", ["upper", "lower"], self.layout)
-        mod = self.splat.modifiers.new("Skin", "NODES")
-        mod.node_group = group
-        set_modifier_input(mod, "Armature", self.arm)
-        set_modifier_input(mod, "Pose Source", helpers.make_pose_source(self.arm))
+        self.mod = self.splat.modifiers.new("Skin", "NODES")
+        self.mod.node_group = group
+        self.bone_frames = frames.build_frames(self.splat, self.arm, ["upper", "lower"])
+        set_modifier_input(self.mod, "Bone Frames", self.bone_frames)
 
     def reference(self):
         """Ground truth from Blender's Armature modifier.

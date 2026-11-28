@@ -2,14 +2,16 @@
 """Geometry Nodes linear blend skinning for Gaussian splats.
 
 Each splat is deformed by the blended bone matrix
-    M = sum_i(w_i * Pose_i * Rest_i^-1) / sum_i(w_i)
+    M = sum_i(w_i * M_i) / sum_i(w_i)
+where M_i is the bone's skin matrix as the Armature modifier applies it
+(read from the bone frames helper, see frames.py).
 Position: p' = M p
 Covariance: Sigma' = A Sigma A^T with A = M[:3, :3] and Sigma = (R S)(R S)^T.
 We transform the columns of R S by M, then the SVD (U, s, V) of the result
 gives the new rotation U and scale s, because Sigma' = U diag(s)^2 U^T.
 """
 
-from . import layouts
+from . import frames, layouts
 from .nodeutil import Builder, new_geometry_tree
 
 WEIGHT_PREFIX = "w:"
@@ -22,13 +24,12 @@ def weight_attribute_name(bone_name):
 
 def build_skinning_group(name, bone_names, layout=layouts.NATIVE):
     """Create (or rebuild) a node group that skins splats with the given bones."""
-    # "Pose Source" is not read by any node. It takes a mesh deformed by the
-    # armature (the proxy), which makes the depsgraph evaluate the pose first.
-    # Bone Info alone does not order that reliably in Blender 5.3, so the splat
-    # sometimes showed the previous pose.
-    tree = new_geometry_tree(name, [("Armature", "NodeSocketObject"), ("Pose Source", "NodeSocketObject")])
+    tree = new_geometry_tree(name, [("Bone Frames", "NodeSocketObject")])
     b = Builder(tree)
-    armature = b.group_in.outputs["Armature"]
+    frames_info = b.node(
+        "GeometryNodeObjectInfo", {"Object": b.group_in.outputs["Bone Frames"]}, transform_space="ORIGINAL"
+    )
+    frames_geometry = frames_info.outputs["Geometry"]
 
     position = b.node("GeometryNodeInputPosition").outputs[0]
     rotation, scale = layouts.read_rotation_scale(b, layout)
@@ -49,17 +50,8 @@ def build_skinning_group(name, bone_names, layout=layouts.NATIVE):
     def accumulate(acc, value):
         return value if acc is None else b.vmath("ADD", acc, value)
 
-    for bone_name in bone_names:
-        info = b.node(
-            "GeometryNodeBoneInfo",
-            {"Armature": armature, "Bone Name": bone_name},
-            transform_space="RELATIVE",
-        )
-        rest_inv = b.node("FunctionNodeInvertMatrix", {"Matrix": info.outputs["Rest Pose"]})
-        skin = b.node("FunctionNodeMatrixMultiply")
-        b.set_input(skin, 0, info.outputs["Pose"])
-        b.set_input(skin, 1, rest_inv.outputs["Matrix"])
-        skin_matrix = skin.outputs[0]
+    for bone_index, bone_name in enumerate(bone_names):
+        skin_matrix = frames.skin_matrix(b, frames_geometry, bone_index)
 
         weight = b.named_attribute(weight_attribute_name(bone_name), "FLOAT")
 

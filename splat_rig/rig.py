@@ -4,7 +4,7 @@
 import bpy
 import numpy as np
 
-from . import layouts
+from . import frames, layouts
 from . import proxy as proxy_mod
 from .nodeutil import set_modifier_input
 from .skinning import WEIGHT_PREFIX, build_skinning_group
@@ -22,9 +22,10 @@ def is_rigged(obj):
     return is_splat(obj) and SKIN_MODIFIER in obj.modifiers
 
 
-def _group_names(armature, layout):
-    suffix = "" if layout == layouts.NATIVE else f", {layout.title()}"
-    return f"SplatRig Weights ({armature.name})", f"SplatRig Skin ({armature.name}{suffix})"
+def _group_names(splat):
+    # One pair of groups per splat: the skinning reads bones by index from the
+    # splat's own bone frames, so splats must not share a group.
+    return f"SplatRig Weights ({splat.name})", f"SplatRig Skin ({splat.name})"
 
 
 def _move_to_top(splat, names):
@@ -36,21 +37,28 @@ def _move_to_top(splat, names):
 
 
 def update_bones(splat):
-    """Rebuild the node groups for the armature's current deform bones."""
+    """(Re)build node groups and bone frames for the armature's current deform bones.
+
+    Also assigns the groups and inputs to the splat's modifiers; setting the
+    inputs again makes Blender rebuild the dependencies of the new nodes.
+    """
     settings = splat.splat_rig
     layout = layouts.detect(splat)
     bones = proxy_mod.deform_bones(settings.armature)
-    weights_name, skin_name = _group_names(settings.armature, layout)
-    build_transfer_group(weights_name, bones)
-    build_skinning_group(skin_name, bones, layout)
-    for mod_name, input_name, value in (
-        (WEIGHTS_MODIFIER, "Proxy", settings.proxy),
-        (SKIN_MODIFIER, "Armature", settings.armature),
-        (SKIN_MODIFIER, "Pose Source", settings.proxy),
+    weights_name, skin_name = _group_names(splat)
+    settings.bone_frames = frames.build_frames(splat, settings.armature, bones, existing=settings.bone_frames)
+    for mod_name, group, input_name, value in (
+        (WEIGHTS_MODIFIER, build_transfer_group(weights_name, bones), "Proxy", settings.proxy),
+        (SKIN_MODIFIER, build_skinning_group(skin_name, bones, layout), "Bone Frames", settings.bone_frames),
     ):
         mod = splat.modifiers.get(mod_name)
-        if mod is not None:
-            set_modifier_input(mod, input_name, value)
+        if mod is None:
+            continue
+        old_group = mod.node_group
+        mod.node_group = group
+        if old_group is not None and old_group != group and old_group.users == 0:
+            bpy.data.node_groups.remove(old_group)
+        set_modifier_input(mod, input_name, value)
     return bones
 
 
@@ -68,15 +76,10 @@ def rig_splat(context, splat, armature, radius=0.0):
     splat.parent = armature
     splat.matrix_world = world
 
+    for name in (WEIGHTS_MODIFIER, SKIN_MODIFIER):
+        if name not in splat.modifiers:
+            splat.modifiers.new(name, "NODES")
     bones = update_bones(splat)
-    weights_name, skin_name = _group_names(armature, layouts.detect(splat))
-    weights_mod = splat.modifiers.get(WEIGHTS_MODIFIER) or splat.modifiers.new(WEIGHTS_MODIFIER, "NODES")
-    weights_mod.node_group = bpy.data.node_groups[weights_name]
-    set_modifier_input(weights_mod, "Proxy", proxy)
-    skin_mod = splat.modifiers.get(SKIN_MODIFIER) or splat.modifiers.new(SKIN_MODIFIER, "NODES")
-    skin_mod.node_group = bpy.data.node_groups[skin_name]
-    set_modifier_input(skin_mod, "Armature", armature)
-    set_modifier_input(skin_mod, "Pose Source", proxy)
     _move_to_top(splat, (WEIGHTS_MODIFIER, SKIN_MODIFIER))
 
     # Posing is much faster with stored weights; painting switches the live transfer on.
@@ -128,9 +131,14 @@ def unrig(splat):
     for name in (WEIGHTS_MODIFIER, SKIN_MODIFIER):
         mod = splat.modifiers.get(name)
         if mod is not None:
+            group = mod.node_group
             splat.modifiers.remove(mod)
+            if group is not None and group.users == 0:
+                bpy.data.node_groups.remove(group)
     for attr in [a.name for a in splat.data.attributes if a.name.startswith(WEIGHT_PREFIX)]:
         splat.data.attributes.remove(splat.data.attributes[attr])
+    frames.remove_frames(settings.bone_frames)
+    settings.bone_frames = None
     if settings.proxy is not None:
         mesh = settings.proxy.data
         bpy.data.objects.remove(settings.proxy)

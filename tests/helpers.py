@@ -103,16 +103,6 @@ def make_two_bone_armature():
     return arm
 
 
-def make_pose_source(arm):
-    """Mesh deformed by ``arm``; stands in for the proxy as the skinning's pose source."""
-    mesh = bpy.data.meshes.new("PoseSource")
-    mesh.from_pydata([(0, 0, 0)], [], [])
-    obj = bpy.data.objects.new("PoseSource", mesh)
-    bpy.context.scene.collection.objects.link(obj)
-    obj.modifiers.new("Armature", "ARMATURE").object = arm
-    return obj
-
-
 def pose_bend(arm, degrees=90):
     pb = arm.pose.bones["lower"]
     pb.rotation_mode = "XYZ"

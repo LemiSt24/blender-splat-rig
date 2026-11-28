@@ -60,12 +60,22 @@ class RigWorkflowTests:
         np.testing.assert_allclose(tip, (1.0, 1.0, 0.0), atol=0.02)
 
     def test_every_pose_change_is_picked_up(self):
-        # Regression: without a pose source the splat sometimes kept the previous pose.
+        # Regression: with the Bone Info node the splat sometimes kept the previous pose.
         for step in range(1, 13):
             angle = math.radians(7.5 * step)
             helpers.pose_bend(self.arm, math.degrees(angle))
             tip = helpers.read(self.evaluated(), "position", 3)[-1]
             np.testing.assert_allclose(tip, (1 + math.cos(angle), math.sin(angle), 0.0), atol=0.02)
+
+    def test_two_splats_on_one_armature(self):
+        second = helpers.make_row(self.layout)  # same place, so it gets the same weights
+        rig.rig_splat(bpy.context, second, self.arm, radius=0.04)
+        rig.update_bones(self.splat)  # must not disturb the other splat
+        helpers.pose_bend(self.arm)
+        depsgraph = bpy.context.evaluated_depsgraph_get()
+        for obj in (self.splat, second):
+            tip = helpers.read(obj.evaluated_get(depsgraph).data, "position", 3)[-1]
+            np.testing.assert_allclose(tip, (1.0, 1.0, 0.0), atol=0.02, err_msg=obj.name)
 
     def test_update_bones_keeps_rig_working(self):
         rig.update_bones(self.splat)
@@ -82,7 +92,9 @@ class RigWorkflowTests:
 
     def test_unrig_cleans_up(self):
         proxy_name = self.splat.splat_rig.proxy.name
+        frames_name = self.splat.splat_rig.bone_frames.name
         rig.unrig(self.splat)
+        self.assertNotIn(frames_name, bpy.data.objects)
         self.assertFalse(rig.is_rigged(self.splat))
         self.assertNotIn(proxy_name, bpy.data.objects)
         self.assertIsNone(self.splat.parent)

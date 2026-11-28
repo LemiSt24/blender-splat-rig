@@ -17,6 +17,12 @@ class SplatRigSettings(bpy.types.PropertyGroup):
         type=bpy.types.Object,
         poll=lambda self, obj: obj.type == "MESH",
     )
+    bone_frames: PointerProperty(
+        name="Bone Frames",
+        description="Hidden helper mesh carrying the bone matrices for the skinning",
+        type=bpy.types.Object,
+        poll=lambda self, obj: obj.type == "MESH",
+    )
     proxy_radius: FloatProperty(
         name="Proxy Radius",
         description="Radius around each splat when building the proxy volume; 0 picks 1% of the object size",
