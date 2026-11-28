@@ -17,6 +17,7 @@ from . import proxy as proxy_mod
 
 ALIGN_SAMPLES = 3000
 ICP_ITERATIONS = 12
+ICP_KEEP = 80  # percent of the closest matches used per ICP step
 
 
 def reference_name(splat):
@@ -100,15 +101,13 @@ def _subsample(points, count, seed=0):
     return points[np.random.default_rng(seed).choice(len(points), count, replace=False)]
 
 
-def _similarity(source, target):
-    """Umeyama: scale s, rotation r, translation t minimizing |s r source + t - target|."""
+def _rigid(source, target):
+    """Kabsch: rotation r and translation t minimizing |r source + t - target|."""
     mu_s, mu_t = source.mean(0), target.mean(0)
-    xs, xt = source - mu_s, target - mu_t
-    u, d, vt = np.linalg.svd(xt.T @ xs / len(source))
+    u, _, vt = np.linalg.svd((target - mu_t).T @ (source - mu_s))
     sign = np.diag([1.0, 1.0, np.sign(np.linalg.det(u @ vt))])
     r = u @ sign @ vt
-    s = np.trace(np.diag(d) @ sign) / max((xs ** 2).sum() / len(source), 1e-12)
-    return s, r, mu_t - s * r @ mu_s
+    return 1.0, r, mu_t - r @ mu_s
 
 
 def _matrix(s, r, t):
@@ -119,14 +118,18 @@ def _matrix(s, r, t):
 
 
 def _height(points):
-    return max(float(np.ptp(points[:, 2])), 1e-9)
+    # Robust against stray points: the 1st to 99th percentile of the vertical extent.
+    low, high = np.percentile(points[:, 2], [1, 99])
+    return max(float(high - low), 1e-9)
 
 
 def align(source_points, target_points):
     """4x4 similarity mapping ``source_points`` onto ``target_points`` and the mean remaining distance.
 
-    Both are expected to be upright (Z up); the turn around Z, scale and
-    position are found by trying four turns and refining with ICP.
+    Both are expected to be upright (Z up). Auto-riggers only scale
+    uniformly, so the scale comes from the height ratio; the turn around Z
+    and the position are found by trying four turns and refining with a
+    trimmed ICP that ignores the worst matches (e.g. stray inner geometry).
     """
     source = _subsample(source_points, ALIGN_SAMPLES)
     target = _subsample(target_points, ALIGN_SAMPLES * 4, seed=1)
@@ -148,12 +151,13 @@ def align(source_points, target_points):
             @ _matrix(1.0, np.eye(3), -source.mean(0))
         current = source @ total[:3, :3].T + total[:3, 3]
         for _ in range(ICP_ITERATIONS):
-            matched, _ = nearest(current)
-            step = _matrix(*_similarity(current, matched))
+            matched, distance = nearest(current)
+            good = distance <= np.percentile(distance, ICP_KEEP)
+            step = _matrix(*_rigid(current[good], matched[good]))
             total = step @ total
             current = current @ step[:3, :3].T + step[:3, 3]
         _, distance = nearest(current)
-        error = float(np.mean(distance))
+        error = float(np.mean(distance[distance <= np.percentile(distance, ICP_KEEP)]))
         if best is None or error < best[1]:
             best = (total, error)
     return Matrix(best[0].tolist()), best[1]
