@@ -5,6 +5,11 @@ with an armature, just like a regular mesh. Splat orientation and scale (the cov
 transformed correctly, not only the splat centers, and the view dependent color (spherical
 harmonics) turns with the splats.
 
+![A Gaussian splat walking with an animation from Mixamo](docs/images/walk.gif)
+
+*A captured splat, rigged with Mixamo through this add-on and playing a Mixamo walk cycle,
+rendered in Blender.*
+
 > **Status:** early development. Rigging and PLY export work for Blender's native splats (5.3+)
 > and for KIRI 3DGS Render meshes (5.1+).
 
@@ -126,6 +131,9 @@ are partly or largely AI-generated and reviewed by a human maintainer.
 The splat in the screenshots is "Soldier" by Joel Junior
 ([superspl.at/scene/f373b0ca](https://superspl.at/scene/f373b0ca)), licensed under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+The walk cycle in the animation is "Catwalk Walk Forward HighKnees" from
+[Mixamo](https://www.mixamo.com).
 
 ## License
 
