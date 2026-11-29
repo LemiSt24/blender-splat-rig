@@ -13,7 +13,7 @@ _classes = ui.classes + operators.classes
 def register():
     for cls in _classes:
         bpy.utils.register_class(cls)
-    bpy.types.Object.splat_rig = bpy.props.PointerProperty(type=ui.SplatRigSettings)
+    bpy.types.Object.splat_rig = bpy.props.PointerProperty(type=ui.SplatRigSettings, override={"LIBRARY_OVERRIDABLE"})
     bpy.types.TOPBAR_MT_file_import.append(ui.menu_import)
     bpy.types.TOPBAR_MT_file_export.append(ui.menu_export)
     live.register()

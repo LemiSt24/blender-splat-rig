@@ -14,6 +14,13 @@ def _active_splat(context):
     return obj if rig.is_splat(obj) else None
 
 
+def _editable(operator, splat):
+    if rig.is_editable(splat):
+        return True
+    operator.poll_message_set(rig.LINKED_MESSAGE)
+    return False
+
+
 def _splat_or_its_reference(context):
     """The active splat, or the splat whose auto-rig mesh is active (while editing it)."""
     splat = _active_splat(context)
@@ -125,7 +132,9 @@ class SPLATRIG_OT_rig(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         splat = _active_splat(context)
-        return splat is not None and splat.splat_rig.armature is not None and not rig.is_rigged(splat)
+        if splat is None or splat.splat_rig.armature is None or rig.is_rigged(splat):
+            return False
+        return _editable(cls, splat)
 
     def execute(self, context):
         splat = _active_splat(context)
@@ -232,7 +241,7 @@ class SPLATRIG_OT_rig_autorig(bpy.types.Operator):
         splat = _active_splat(context)
         if splat is None or rig.is_rigged(splat) or splat.splat_rig.armature is None:
             return False
-        return autorig.skinned_mesh(splat.splat_rig.armature) is not None
+        return autorig.skinned_mesh(splat.splat_rig.armature) is not None and _editable(cls, splat)
 
     def execute(self, context):
         splat = _active_splat(context)
@@ -291,7 +300,7 @@ class SPLATRIG_OT_edit_weights(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         splat = _active_splat(context)
-        return splat is not None and splat.splat_rig.proxy is not None
+        return splat is not None and splat.splat_rig.proxy is not None and _editable(cls, splat)
 
     def execute(self, context):
         splat = _active_splat(context)
@@ -346,7 +355,8 @@ class SPLATRIG_OT_update_bones(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return rig.is_rigged(_active_splat(context))
+        splat = _active_splat(context)
+        return rig.is_rigged(splat) and _editable(cls, splat)
 
     def execute(self, context):
         bones = rig.update_bones(context, _active_splat(context))
@@ -364,7 +374,9 @@ class SPLATRIG_OT_unrig(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         splat = _active_splat(context)
-        return splat is not None and (rig.is_rigged(splat) or splat.splat_rig.proxy is not None)
+        if splat is None or not (rig.is_rigged(splat) or splat.splat_rig.proxy is not None):
+            return False
+        return _editable(cls, splat)
 
     def invoke(self, context, event):
         return context.window_manager.invoke_confirm(self, event)

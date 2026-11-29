@@ -21,6 +21,22 @@ def is_rigged(obj):
     return is_splat(obj) and SKIN_MODIFIER in obj.modifiers
 
 
+LINKED_MESSAGE = "Linked splat: change its rig in the file it comes from"
+
+
+def is_editable(splat):
+    """False for a splat linked from another file, also through a library override.
+
+    An override makes the objects local, but their data (points, proxy mesh,
+    bone frames) stays linked and read only, so weights and the rig itself
+    can only change in the source file. Posing and animation work anywhere.
+    """
+    settings = splat.splat_rig
+    ids = [splat, splat.data, settings.proxy, settings.bone_frames]
+    ids += [obj.data for obj in (settings.proxy, settings.bone_frames) if obj is not None]
+    return all(item.is_editable for item in ids if item is not None)
+
+
 def splat_of_proxy(obj):
     """The rigged splat whose proxy is ``obj``, or None."""
     if obj is None or obj.type != "MESH":

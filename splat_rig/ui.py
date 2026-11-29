@@ -46,6 +46,7 @@ class SplatRigSettings(bpy.types.PropertyGroup):
                     "(like the Armature modifier option)",
         default=False,
         update=lambda self, context: rig.update_skin_group(self.id_data),
+        override={"LIBRARY_OVERRIDABLE"},  # can be switched in a shot that links the character
     )
     proxy_radius: FloatProperty(
         name="Proxy Radius",
@@ -112,6 +113,8 @@ class SPLATRIG_PT_main(bpy.types.Panel):
             return
 
         col = layout.column(align=True)
+        if not rig.is_editable(obj):
+            col.label(text=rig.LINKED_MESSAGE, icon="LINKED")
         col.label(text=f"Armature: {settings.armature.name if settings.armature else '-'}", icon="ARMATURE_DATA")
         col.label(text=f"Proxy: {settings.proxy.name if settings.proxy else '-'}", icon="MESH_DATA")
         layout.prop(settings, "preserve_volume")
