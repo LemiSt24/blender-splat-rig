@@ -9,7 +9,7 @@ import numpy as np
 
 import helpers
 import splat_rig
-from splat_rig import frames, layouts, live, proxy, rig, skinning, weights
+from splat_rig import frames, layouts, live, proxy, rig, skinning, weight_view, weights
 
 
 def setUpModule():
@@ -105,6 +105,47 @@ class RigWorkflowTests:
         upper, lower = helpers.weight_of(self.splat.data, 0), helpers.weight_of(self.splat.data, 1)
         self.assertGreater(np.mean((upper > 0.99) | (lower > 0.99)), 0.8)
         bpy.ops.splat_rig.finish_weights()
+
+    def dc_colors(self):
+        """Displayed DC color (0.5 + C0 f_dc) of every splat after all modifiers."""
+        data = self.evaluated()
+        if self.layout == layouts.NATIVE:
+            attribute = data.attributes["radiance:base"]
+            key = "color" if attribute.data_type == "FLOAT_COLOR" else "vector"
+            raw = np.empty(len(attribute.data) * 4, dtype=np.float32)
+            attribute.data.foreach_get(key, raw)
+            dc = raw.reshape(-1, 4)[:, :3]
+        else:
+            dc = np.column_stack([helpers.read(data, name) for name in weight_view.KIRI_DC])
+        return 0.5 + weight_view.SH_C0 * dc
+
+    def assert_colors(self, colors, expected):
+        self.assertGreater(len(colors), 0)
+        np.testing.assert_allclose(colors, np.broadcast_to(expected, colors.shape), atol=1e-4)
+
+    def test_painting_shows_weights_on_splats(self):
+        rest = self.dc_colors()
+        x = self.rest_x()
+        proxy_obj = self.splat.splat_rig.proxy
+        proxy_obj.vertex_groups.active_index = proxy_obj.vertex_groups["upper"].index
+        proxy_obj.display_type = "TEXTURED"  # like a mesh from an auto-rigger
+        live.start(self.splat)
+        self.assertIn(weight_view.VIEW_MODIFIER, self.splat.modifiers)
+        self.assertEqual(proxy_obj.display_type, "WIRE")  # only a wireframe in front of the splats
+        red, blue = (1.0, 0.0, 0.0), (0.0, 0.0, 1.0)
+        self.assert_colors(self.dc_colors()[x < 0.6], red)  # weight 1
+        self.assert_colors(self.dc_colors()[x > 1.4], blue)  # weight 0
+        # Ctrl+click on another bone changes the active group; the view follows.
+        proxy_obj.vertex_groups.active_index = proxy_obj.vertex_groups["lower"].index
+        self.assertTrue(weight_view.update(self.splat))
+        self.assert_colors(self.dc_colors()[x > 1.4], red)
+        self.splat.splat_rig.show_weights = False
+        np.testing.assert_allclose(self.dc_colors(), rest, atol=1e-6)
+        self.splat.splat_rig.show_weights = True
+        live.stop(self.splat)
+        self.assertNotIn(weight_view.VIEW_MODIFIER, self.splat.modifiers)
+        self.assertEqual(proxy_obj.display_type, "TEXTURED")
+        np.testing.assert_allclose(self.dc_colors(), rest, atol=1e-6)
 
     def test_finish_painting_returns_to_splat(self):
         proxy_obj = self.splat.splat_rig.proxy

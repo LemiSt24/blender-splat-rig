@@ -4,7 +4,7 @@
 import bmesh
 import bpy
 
-from . import autorig, frames, layouts, live, weights
+from . import autorig, frames, layouts, live, weight_view, weights
 from . import proxy as proxy_mod
 from .nodeutil import set_modifier_input
 from .skinning import build_skinning_group, skin_group_name
@@ -148,7 +148,7 @@ def unrig(splat):
     """Remove modifier, proxy, bone frames, parenting and weight attributes."""
     settings = splat.splat_rig
     live.stop(splat)
-    for name in (SKIN_MODIFIER,) + LEGACY_MODIFIERS:
+    for name in (SKIN_MODIFIER, weight_view.VIEW_MODIFIER) + LEGACY_MODIFIERS:
         mod = splat.modifiers.get(name)
         if mod is not None:
             group = mod.node_group

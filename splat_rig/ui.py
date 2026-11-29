@@ -3,7 +3,7 @@
 import bpy
 from bpy.props import BoolProperty, FloatProperty, PointerProperty
 
-from . import autorig, importer, layouts, rig
+from . import autorig, importer, layouts, live, rig
 
 
 class SplatRigSettings(bpy.types.PropertyGroup):
@@ -33,6 +33,12 @@ class SplatRigSettings(bpy.types.PropertyGroup):
         description="Mesh exported for an external auto-rigger; its result is aligned to it",
         type=bpy.types.Object,
         poll=lambda self, obj: obj.type == "MESH",
+    )
+    show_weights: BoolProperty(
+        name="Show Weights on Splats",
+        description="While painting, color the splats by the weight of the bone being painted",
+        default=True,
+        update=lambda self, context: live.set_show_weights(self.id_data),
     )
     preserve_volume: BoolProperty(
         name="Preserve Volume",
@@ -73,6 +79,7 @@ class SPLATRIG_PT_main(bpy.types.Panel):
             col = layout.column(align=True)
             col.label(text=f"Weights of {painted.name}", icon="WPAINT_HLT")
             col.label(text="Ctrl+click a bone to pick it")
+            layout.prop(painted.splat_rig, "show_weights")
             layout.operator("splat_rig.finish_weights", icon="CHECKMARK")
             return
         if not rig.is_splat(obj):
