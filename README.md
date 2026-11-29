@@ -88,15 +88,18 @@ result as the Armature modifier, including scaled bones, and costs about 20% mor
 ### 4. Paint weights
 
 **Paint Weights** switches to weight paint mode on the proxy. Ctrl+click a bone to pick its
-group. The splat updates while you paint; only splats near the changed part of the proxy are
-recomputed. **Done Painting** leaves weight paint mode and selects the splat again.
+group. The splats show the weights of that bone in Blender's weight colors (blue 0, red 1), with
+the proxy as a wireframe in front to paint on, so you see which splats a stroke really affects.
+Turn off *Show Weights on Splats* to see the weights on the proxy instead. The splat updates while
+you paint; only splats near the changed part of the proxy are recomputed. **Done Painting** leaves
+weight paint mode, restores the splat colors and selects the splat again.
 
 The proxy is a regular mesh, so Blender's own weight tools work on it and the splat follows:
 the *Blur* brush or *Weights > Smooth* for softer transitions, *Weights > Limit Total* for fewer
 bones per area, *Weights > Normalize All* and the rest of the *Weights* menu. Each splat uses its
 four strongest bones in any case.
 
-![Weight painting on the proxy](docs/images/04-paint.png)
+![Weight painting with the weights shown on the splats](docs/images/04-paint.png)
 
 If automatic weights fail for parts of the proxy (thin or sparse scans), those vertices get
 weights by distance to the nearest bones and the add-on reports how many. The proxy adapts to
