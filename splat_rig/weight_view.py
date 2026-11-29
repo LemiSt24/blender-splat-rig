@@ -9,7 +9,7 @@ brush stroke really affects. Opacity, position and shape stay as they are.
 
 import bpy
 
-from . import layouts
+from . import frames, layouts
 from .nodeutil import Builder, new_geometry_tree, set_modifier_input
 from .skinning import INFLUENCES, bone_attribute, weight_attribute
 
@@ -23,21 +23,22 @@ RAMP = ((0.0, (0.0, 0.0, 1.0)), (0.25, (0.0, 1.0, 1.0)), (0.5, (0.0, 1.0, 0.0)),
 
 
 def view_group_name(layout, sh_degree):
-    return f"SplatRig Weight View v1 ({layout.title()}, SH{sh_degree})"
+    return f"SplatRig Weight View v2 ({layout.title()}, SH{sh_degree})"
 
 
 def build_view_group(name, layout, sh_degree):
-    tree = new_geometry_tree(name, [("Bone", "NodeSocketInt")])
+    # Splats store bone frame rows; a B-bone has one row per segment (frames.py).
+    tree = new_geometry_tree(name, [("First Row", "NodeSocketInt"), ("Row Count", "NodeSocketInt")])
     b = Builder(tree)
-    bone = b.group_in.outputs["Bone"]
+    first = b.group_in.outputs["First Row"]
+    end = b.math("ADD", first, b.group_in.outputs["Row Count"])
 
     weight = None
     for k in range(INFLUENCES):
-        same = b.node("ShaderNodeMath", operation="COMPARE")  # 1 where |a - b| <= 0.5
-        b.set_input(same, 0, b.named_attribute(bone_attribute(k), "INT"))
-        b.set_input(same, 1, bone)
-        b.set_input(same, 2, 0.5)
-        part = b.math("MULTIPLY", same.outputs[0], b.named_attribute(weight_attribute(k), "FLOAT"))
+        row = b.named_attribute(bone_attribute(k), "INT")
+        inside = b.math("MULTIPLY", b.math("GREATER_THAN", row, b.math("SUBTRACT", first, 0.5)),
+                        b.math("LESS_THAN", row, b.math("SUBTRACT", end, 0.5)))
+        part = b.math("MULTIPLY", inside, b.named_attribute(weight_attribute(k), "FLOAT"))
         weight = part if weight is None else b.math("ADD", weight, part)
 
     ramp = b.node("ShaderNodeValToRGB", {"Fac": weight})
@@ -113,7 +114,12 @@ def update(splat):
     if _shown.get(splat.name) == index:
         return False
     _shown[splat.name] = index
-    set_modifier_input(mod, "Bone", index)
+    first, count = -1, 0
+    if index >= 0:
+        bone_frames = splat.splat_rig.bone_frames
+        first, count = frames.bone_rows(bone_frames, index) if frames.is_current(bone_frames) else (index, 1)
+    set_modifier_input(mod, "First Row", first)
+    set_modifier_input(mod, "Row Count", count)
     return True
 
 

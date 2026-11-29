@@ -59,10 +59,11 @@ def update_skin_group(splat):
         return
     settings = splat.splat_rig
     frames_obj = settings.bone_frames
-    if frames_obj is not None and frames.REST_ATTRIBUTE not in frames_obj.data.attributes and settings.armature:
-        # Rigged before rest matrices were stored; dual quaternions need them.
+    if frames_obj is not None and not frames.is_current(frames_obj) and settings.armature and is_editable(splat):
+        # Rigged with an older add-on version: the current skin group needs the current bone frames.
         bones = proxy_mod.deform_bones(settings.armature)
         settings.bone_frames = frames.build_frames(splat, settings.armature, bones, existing=frames_obj)
+        weights.compute_weights(splat)
     old = mod.node_group
     mod.node_group = _skin_group(splat)
     # Setting the input again also refreshes the dependencies of the node group.

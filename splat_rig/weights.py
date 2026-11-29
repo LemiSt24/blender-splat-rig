@@ -12,6 +12,7 @@ with the number of bones. This runs in NumPy, in chunks.
 import bpy
 import numpy as np
 
+from . import frames
 from .nodeutil import Builder, new_geometry_tree, set_modifier_input
 from .proxy import REST_ATTRIBUTE, deform_bones
 from .skinning import EPSILON, INFLUENCES, bone_attribute, weight_attribute
@@ -107,11 +108,11 @@ def build_mapping_group(name):
     return tree
 
 
-def _read(attributes, name, dtype):
+def _read(attributes, name, dtype, size=1):
     attr = attributes[name]
-    out = np.empty(len(attr.data), dtype=dtype)
-    attr.data.foreach_get("value", out)
-    return out
+    out = np.empty(len(attr.data) * size, dtype=dtype)
+    attr.data.foreach_get("value" if size == 1 else "vector", out)
+    return out if size == 1 else out.reshape(-1, size)
 
 
 def _write(data, name, kind, values):
@@ -231,10 +232,16 @@ def compute_weights(splat, previous=None):
     vertex_weights[vertex_bones < 0] = 0.0
     vertex_bones = np.maximum(vertex_bones, 0)
     factors = np.column_stack([_read(attributes, factor_attribute(k), np.float32) for k in range(3)])
+    # The skinning reads one row of the bone frames per influence: a B-bone has a row per segment.
+    rows = settings.bone_frames if frames.is_current(settings.bone_frames) else None
+    if rows is not None:
+        positions = _read(attributes, "position", np.float32, 3)
     for start in range(0, len(selected), CHUNK):
         part = selected[start:start + CHUNK]
         c = corners[part]
         index[part], weight[part] = blend_influences(vertex_bones[c], vertex_weights[c], factors[part])
+        if rows is not None:
+            index[part] = frames.segment_rows(rows, index[part], positions[part])
     for k in range(INFLUENCES):
         _write(splat.data, bone_attribute(k), "INT", np.ascontiguousarray(index[:, k]))
         _write(splat.data, weight_attribute(k), "FLOAT", np.ascontiguousarray(weight[:, k]))

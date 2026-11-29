@@ -179,11 +179,13 @@ class RigWorkflowTests:
         self.splat.splat_rig.preserve_volume = False
         self.assertLess(self.joint_volumes().min(), 0.5)
 
-    def test_preserve_volume_on_a_rig_without_rest_matrices(self):
-        # Bone frames from before the rest matrices were stored.
+    def test_preserve_volume_on_a_rig_from_an_older_version(self):
+        # Bone frames from before rows and rest matrices were stored.
         bone_frames = self.splat.splat_rig.bone_frames
         bone_frames.data.attributes.remove(bone_frames.data.attributes[frames.REST_ATTRIBUTE])
+        del bone_frames[frames.VERSION]
         self.splat.splat_rig.preserve_volume = True
+        self.assertTrue(frames.is_current(self.splat.splat_rig.bone_frames))
         self.assertIn(frames.REST_ATTRIBUTE, self.splat.splat_rig.bone_frames.data.attributes)
         self.test_pose_bends_splats()
 

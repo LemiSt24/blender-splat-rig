@@ -40,6 +40,8 @@ Build an armature that fits the splat, as you would for a mesh. Then select the 
 This creates a hidden proxy mesh from the splat volume, gives it automatic weights, stores the
 four strongest bone influences on every splat and adds a modifier that deforms the splats. The
 cost per splat does not depend on the number of bones, so large rigs (Rigify, Mixamo) work too.
+B-bones, which Rigify uses for smooth bends and twists along arms, legs and spine, are followed
+segment by segment, so splats move like a mesh under the Armature modifier.
 
 If a hand is close to the body, the proxy may join them and the hand drags part of the body
 along. Lower *Proxy Radius* first (see [Paint weights](#4-paint-weights)). If the hand really

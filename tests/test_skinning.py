@@ -95,11 +95,12 @@ class SkinningTests:
             self.assertEqual(data.type, "GAUSSIAN_SPLAT")
         return helpers.read(data, "position", 3), covariances(*helpers.rotation_scale(data, self.layout))
 
-    def check(self):
+    def check(self, atol_pos=1e-5, atol_cov=1e-7):
         ref_pos, ref_cov = self.reference()
         pos, cov = self.evaluate()
-        np.testing.assert_allclose(pos, ref_pos, atol=1e-5)
-        np.testing.assert_allclose(cov, ref_cov, atol=1e-7)
+        np.testing.assert_allclose(pos, ref_pos, atol=atol_pos)
+        np.testing.assert_allclose(cov, ref_cov, atol=atol_cov)
+        return np.abs(pos - ref_pos).max()
 
     def test_rest_pose_is_identity(self):
         pos, cov = self.evaluate()
@@ -134,6 +135,19 @@ class SkinningTests:
         helpers.pose_twist(self.arm, "lower", 120)
         helpers.pose_bend(self.arm, 50)
         self.check()
+
+    def test_bbones(self):
+        # B-bones (e.g. Rigify's DEF bones) bend along their length: one bone frame row per segment.
+        for bone in self.arm.data.bones:
+            bone.bbone_segments = 8
+        self.bone_frames = frames.build_frames(self.splat, self.arm, ["upper", "lower"], existing=self.bone_frames)
+        set_modifier_input(self.mod, "Bone Frames", self.bone_frames)
+        helpers.write_influences(self.splat, [self.weights["upper"], self.weights["lower"]], self.bone_frames)
+        self.arm.pose.bones["lower"].rotation_mode = "XYZ"
+        self.arm.pose.bones["lower"].rotation_euler = (0, math.radians(60), math.radians(70))
+        # Each row measures the deformation around its center; 1 m bones with 8 segments are
+        # coarse, real B-bones (Rigify: 1 to 2 cm per segment) come much closer.
+        self.check(atol_pos=3e-3, atol_cov=2e-4)
 
     def test_armature_object_moved(self):
         self.arm.location = (0.3, -0.2, 0.5)

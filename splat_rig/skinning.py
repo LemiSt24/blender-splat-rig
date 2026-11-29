@@ -41,7 +41,7 @@ def weight_attribute(k):
 def skin_group_name(layout, sh_degree, preserve_volume=False):
     # Bump the version when the generated nodes change, so files do not keep a stale copy.
     kind = "Volume " if preserve_volume else ""
-    return f"SplatRig Skin v2 ({kind}{layout.title()}, SH{sh_degree})"
+    return f"SplatRig Skin v3 ({kind}{layout.title()}, SH{sh_degree})"
 
 
 def _rotation_part(b, columns):

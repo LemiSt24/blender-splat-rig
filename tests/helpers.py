@@ -151,11 +151,16 @@ def read_sh(data, layout):
     )
 
 
-def write_influences(obj, per_bone):
-    """Store weights given per bone (list of arrays, by bone index) as the strongest influences."""
-    from splat_rig import skinning, weights
+def write_influences(obj, per_bone, bone_frames=None):
+    """Store weights given per bone (list of arrays, by bone index) as the strongest influences.
+
+    With ``bone_frames``, bones are stored as bone frame rows (B-bone segments), as the rig does.
+    """
+    from splat_rig import frames, skinning, weights
 
     index, weight = weights.top_influences(np.column_stack(per_bone).astype(np.float32))
+    if bone_frames is not None:
+        index = frames.segment_rows(bone_frames, index, read(obj.data, "position", 3))
     for k in range(skinning.INFLUENCES):
         for name, kind, values in ((skinning.bone_attribute(k), "INT", index[:, k]),
                                    (skinning.weight_attribute(k), "FLOAT", weight[:, k])):
