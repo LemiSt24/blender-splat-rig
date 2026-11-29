@@ -123,6 +123,20 @@ splat as it is posed now, in the standard 3DGS PLY layout that SuperSplat and we
 3. *Splat Convention* converts back to -Y up, so a splat imported with *Upright* is exported in
    the space of its original file.
 
+### Rendering
+
+Rigged splats render like any other splat in Cycles and EEVEE. Blender's own motion blur
+(*Render Properties > Motion Blur*) also blurs the deformed splats, so there is nothing to set up
+in the add-on.
+
+### Using the character in other files
+
+Rig the splat in its own file and keep splat, armature and their helper objects in one collection.
+In a shot file, link that collection (*File > Link*) and use *Object > Library Override > Make* to
+pose and animate it. Animation, **Apply Animation From**, *Preserve Volume* and export work in the
+shot file. Weights and the rig itself (**Paint Weights**, **Update Bones**, **Remove Rig**) belong
+to the character file; the panel says so for a linked splat.
+
 ### KIRI 3DGS Render
 
 Import with KIRI as usual, using the *Verts* mode, then continue with step 2. The rig works on
