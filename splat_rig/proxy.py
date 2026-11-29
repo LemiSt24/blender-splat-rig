@@ -43,7 +43,7 @@ MIN_RADIUS = 0.002
 VOXEL = 0.002
 DENSITY_CELL = 0.01
 FLOATER_SHARE = 0.03  # splats with fewer neighbours than this share of the median are floaters
-CLOSING = 0.006  # share of the object size; holes and tunnels up to twice this close
+CLOSING = 0.0015  # share of the object size; holes and tunnels up to twice this close
 OPENING = 0.004  # share of the object size; bridges thinner than twice this are cut
 FILL_CELL = 0.005  # share of the object size, voxel grid for filling the inside
 FILL_SEAL = 2  # minimum cells the shell is thickened by, so the flood cannot leak through small holes
@@ -95,8 +95,14 @@ def sphere_radii(positions, scales, size, max_radius):
     cell = DENSITY_CELL * size
     keys = np.floor(positions / cell).astype(np.int64)
     _, inverse, counts = np.unique(keys, axis=0, return_inverse=True, return_counts=True)
+    counts = counts[inverse.ravel()]
     # Points on a surface: n points in a cell of side c are about c / sqrt(n) apart.
-    spacing = cell / np.sqrt(counts[inverse.ravel()])
+    spacing = cell / np.sqrt(counts)
+    # A point alone in its cell may be further from the next one: look at the 3x3x3 block.
+    alone = counts == 1
+    if alone.any():
+        block = 3 * cell / np.sqrt(neighbourhood_counts(positions, size)[alone])
+        spacing[alone] = np.maximum(spacing[alone], block)
     return np.clip(np.maximum(scales.max(axis=1), spacing), MIN_RADIUS * size, max_radius)
 
 

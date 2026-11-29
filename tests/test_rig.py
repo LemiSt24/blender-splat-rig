@@ -127,6 +127,9 @@ class RigWorkflowTests:
         return np.prod(posed[shared], axis=1) / np.prod(rest[shared], axis=1)
 
     def test_preserve_volume_keeps_twisted_joint(self):
+        # A soft blend around the joint, independent of the automatic weights.
+        t = np.clip((self.rest_x() - 0.8) / 0.4, 0.0, 1.0)
+        helpers.write_influences(self.splat, [1.0 - t, t])
         helpers.pose_twist(self.arm, "lower", 180)
         self.assertLess(self.joint_volumes().min(), 0.5)  # linear blending collapses ("candy wrapper")
         self.splat.splat_rig.preserve_volume = True

@@ -68,8 +68,7 @@ can do it, including skin weights, and the add-on brings the result back onto th
 Auto-riggers work best with a T-pose or A-pose; splats captured in other poses may need manual
 bones instead. If a hand touches the body in the scan, the exported mesh joins them there and the
 auto-rigger may get the arm wrong: click **Edit Auto-Rig Mesh**, cut the contact apart (delete a
-few faces or use the knife), then export again with *Rebuild Mesh* off. The splat in the
-animation above needed this for its fingertips, which rest on the trousers.
+few faces or use the knife), then export again with *Rebuild Mesh* off.
 
 ### 3. Pose
 
@@ -103,9 +102,10 @@ weights by distance to the nearest bones and the add-on reports how many. The pr
 the splat: every splat adds a few small spheres along its flat disc, larger where splats are
 sparse; faint haze and isolated floaters are left out, the hollow inside is filled, thin bridges
 are cut, small holes are closed and the surface is smoothed, so the result is one clean surface
-and limbs close to the body stay separate. *Proxy Radius* caps the sphere size: lower it (e.g. to
-0.5% of the height) for dense scans whose limbs still stick to the body, raise it for sparse
-scans with holes.
+and limbs close to the body stay separate. *Proxy Radius* caps the sphere size: two spheres
+together close a gap of twice the radius, so lower it for dense scans whose limbs still stick to
+the body (e.g. to 0.4% of the height, which keeps a 1.5 cm gap open on a 1.7 m figure), and
+raise it for sparse scans with holes.
 
 ### 5. Export
 

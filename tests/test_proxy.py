@@ -72,7 +72,7 @@ class AdaptiveProxyTest(unittest.TestCase):
         radii = proxy.sphere_radii(positions, scales, size=2.0, max_radius=0.1)
         self.assertAlmostEqual(radii[0], 0.03)  # a large splat keeps its own size
         self.assertAlmostEqual(radii[1], 0.004)  # small and dense: the minimum radius
-        self.assertAlmostEqual(radii[100], 0.02)  # alone in its cell: the local spacing
+        self.assertAlmostEqual(radii[100], 0.06)  # alone, no neighbours either: the 3x3x3 block
 
 if __name__ == "__main__":
     unittest.main()
