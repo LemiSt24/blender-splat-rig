@@ -5,10 +5,10 @@ with an armature, just like a regular mesh. Splat orientation and scale (the cov
 transformed correctly, not only the splat centers, and the view dependent color (spherical
 harmonics) turns with the splats.
 
-![A Gaussian splat walking with an animation from Mixamo](docs/images/walk.gif)
+![A Gaussian splat dancing with an animation from Mixamo](docs/images/breakdance.gif)
 
-*A captured Gaussian splat, rigged through Mixamo with this add-on and playing a Mixamo walk
-cycle, rendered in Blender.*
+*A captured Gaussian splat, rigged through Mixamo with this add-on and playing a Mixamo dance,
+rendered in Blender.*
 
 > **Status:** early development. Rigging and PLY export work for Blender's native splats (5.3+)
 > and for KIRI 3DGS Render meshes (5.1+).
@@ -41,9 +41,10 @@ This creates a hidden proxy mesh from the splat volume, gives it automatic weigh
 four strongest bone influences on every splat and adds a modifier that deforms the splats. The
 cost per splat does not depend on the number of bones, so large rigs (Rigify, Mixamo) work too.
 
-If a hand touches the body in the scan, the proxy joins them there and the hand drags part of
-the body along. Click **Edit Auto-Rig Mesh** first, cut the contact apart (delete a few faces or
-use the knife) and then click **Rig Splat**: an edited mesh is used as the proxy.
+If a hand is close to the body, the proxy may join them and the hand drags part of the body
+along. Lower *Proxy Radius* first (see [Paint weights](#4-paint-weights)). If the hand really
+touches the body in the scan, click **Edit Auto-Rig Mesh**, cut the contact apart (delete a few
+faces or use the knife) and then click **Rig Splat**: an edited mesh is used as the proxy.
 
 ![Splat Rig panel before rigging](docs/images/02-rig.png)
 
@@ -156,7 +157,7 @@ The splat in the animation and the screenshots is "Muscular man in body armor an
 by Erant ([superspl.at/scene/5f41af30](https://superspl.at/scene/5f41af30)), licensed under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
-The walk cycle in the animation is from [Mixamo](https://www.mixamo.com).
+The dance in the animation is from [Mixamo](https://www.mixamo.com).
 
 ## License
 
