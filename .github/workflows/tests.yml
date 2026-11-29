@@ -1,0 +1,65 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Blender ${{ matrix.blender }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        blender: ["5.1.2", "5.3.0"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Blender
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: blender
+          key: blender-${{ matrix.blender }}-linux-x64
+
+      - name: Download Blender
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          VERSION: ${{ matrix.blender }}
+        run: |
+          curl -fsSL "https://download.blender.org/release/Blender${VERSION%.*}/blender-${VERSION}-linux-x64.tar.xz" | tar -xJ
+          mv "blender-${VERSION}-linux-x64" blender
+
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6 libgl1 libegl1
+
+      - name: Run tests
+        run: ./blender/blender -b --factory-startup --python tests/run_tests.py
+
+      - name: Validate and build the extension
+        if: matrix.blender == '5.3.0'
+        run: |
+          ./blender/blender --command extension validate splat_rig
+          mkdir -p build
+          ./blender/blender --command extension build --source-dir splat_rig --output-dir build
+
+      - name: Upload the extension
+        if: matrix.blender == '5.3.0'
+        uses: actions/upload-artifact@v4
+        with:
+          name: splat_rig
+          path: build/*.zip
+          retention-days: 14

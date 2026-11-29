@@ -1,0 +1,64 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BLENDER: "5.3.0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the tag against the manifest
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' splat_rig/blender_manifest.toml)
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match manifest version $version" >&2
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Cache Blender
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: blender
+          key: blender-${{ env.BLENDER }}-linux-x64
+
+      - name: Download Blender
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL "https://download.blender.org/release/Blender${BLENDER%.*}/blender-${BLENDER}-linux-x64.tar.xz" | tar -xJ
+          mv "blender-${BLENDER}-linux-x64" blender
+
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libxi6 libxxf86vm1 libxfixes3 libxrender1 libxkbcommon0 libsm6 libgl1 libegl1
+
+      - name: Run tests
+        run: ./blender/blender -b --factory-startup --python tests/run_tests.py
+
+      - name: Build the extension
+        run: |
+          ./blender/blender --command extension validate splat_rig
+          mkdir -p build
+          ./blender/blender --command extension build --source-dir splat_rig --output-dir build
+
+      - name: Release notes from the changelog
+        run: |
+          awk -v v="$VERSION" '$0 ~ "^## \\[" v "\\]" {on=1; next} /^## \[/ || /^\[/ {on=0} on' CHANGELOG.md > notes.md
+          test -s notes.md
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" build/*.zip --title "Splat Rig $VERSION" --notes-file notes.md

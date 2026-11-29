@@ -10,8 +10,10 @@ harmonics) turns with the splats.
 *A captured Gaussian splat, rigged through Mixamo with this add-on and playing a Mixamo dance,
 rendered in Blender.*
 
-> **Status:** early development. Rigging and PLY export work for Blender's native splats (5.3+)
-> and for KIRI 3DGS Render meshes (5.1+).
+[![Tests](https://github.com/LemiSt24/blender-splat-rig/actions/workflows/tests.yml/badge.svg)](https://github.com/LemiSt24/blender-splat-rig/actions/workflows/tests.yml)
+
+> **Status:** first public version (0.1.0). Rigging and PLY export work for Blender's native
+> splats (5.3+) and for KIRI 3DGS Render meshes (5.1+). See the [changelog](CHANGELOG.md).
 
 ## Goals
 
@@ -21,6 +23,14 @@ rendered in Blender.*
 - Weight painting through a proxy mesh. You can use automatic weights, the weight brush and all the
   usual tools.
 - Export deformed splats as PLY files or a PLY sequence (4DGS) for SuperSplat and web viewers.
+
+## Installation
+
+1. Download `splat_rig-<version>.zip` from the
+   [latest release](https://github.com/LemiSt24/blender-splat-rig/releases/latest).
+2. In Blender, *Edit > Preferences > Get Extensions*, open the menu at the top right and choose
+   *Install from Disk...*, then pick the zip file.
+3. The *Splat Rig* tab appears in the 3D viewport sidebar (N).
 
 ## Usage
 
@@ -148,7 +158,8 @@ so when one of them is selected.
 
 ## Requirements
 
-Blender 5.1 or newer. Native splats need Blender 5.3 or newer. The test suite runs on 5.1 and 5.3.
+Blender 5.1 or newer. Native splats need Blender 5.3 or newer. The test suite runs on 5.1 and 5.3,
+also on every push through GitHub Actions.
 
 ## Development
 

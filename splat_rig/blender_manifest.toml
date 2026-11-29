@@ -6,6 +6,7 @@ name = "Splat Rig"
 tagline = "Rig and deform 3D Gaussian Splats with armatures and weights"
 maintainer = "Lennard Strohmeyer"
 type = "add-on"
+website = "https://github.com/LemiSt24/blender-splat-rig"
 
 tags = ["Animation", "Rigging", "Geometry Nodes"]
 
