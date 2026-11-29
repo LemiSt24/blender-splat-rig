@@ -86,9 +86,17 @@ def _follow_active_group():
         return None
     for name in list(_painting):
         splat = bpy.data.objects.get(name)
-        if splat is not None:
-            weight_view.update(splat)
-    return FOLLOW_INTERVAL
+        proxy = splat.splat_rig.proxy if splat is not None else None
+        if proxy is None or proxy.mode != "WEIGHT_PAINT":
+            # Weight paint mode was left some other way than Done Painting (e.g. Ctrl+Tab).
+            if splat is not None:
+                flush()
+                stop(splat)
+            else:
+                _painting.pop(name, None)
+            continue
+        weight_view.update(splat)
+    return FOLLOW_INTERVAL if _painting else None
 
 
 def is_painting(splat):
@@ -125,6 +133,37 @@ def _on_depsgraph_update(scene, depsgraph):
             bpy.app.timers.register(_run, first_interval=DELAY)
 
 
+def _painted_splat():
+    """The rigged splat whose proxy is being weight painted right now, or None."""
+    from .rig import is_rigged, splat_of_proxy
+
+    proxy = bpy.context.view_layer.objects.active if bpy.context.view_layer else None
+    if proxy is None or proxy.mode != "WEIGHT_PAINT":
+        return None
+    splat = splat_of_proxy(proxy)
+    return splat if splat is not None and is_rigged(splat) else None
+
+
+@persistent
+def _on_undo(*_args):
+    """Undo restores Blender's data but not this module's state: make them agree again.
+
+    E.g. undoing Done Painting returns to weight paint mode without live
+    updates, and undoing Paint Weights leaves the splat colored and the
+    weight overlay hidden.
+    """
+    painted = _painted_splat()
+    for obj in bpy.data.objects:
+        if obj.type not in ("POINTCLOUD", "MESH") or obj == painted:
+            continue
+        if is_painting(obj) or weight_view.VIEW_MODIFIER in obj.modifiers:
+            stop(obj)
+    if painted is not None:
+        _pending.discard(painted.name)
+        _painting.pop(painted.name, None)
+        start(painted)
+
+
 @persistent
 def _on_load(*_args):
     _painting.clear()
@@ -136,11 +175,15 @@ def _on_load(*_args):
 def register():
     bpy.app.handlers.depsgraph_update_post.append(_on_depsgraph_update)
     bpy.app.handlers.load_post.append(_on_load)
+    bpy.app.handlers.undo_post.append(_on_undo)
+    bpy.app.handlers.redo_post.append(_on_undo)
 
 
 def unregister():
     for handlers, func in ((bpy.app.handlers.depsgraph_update_post, _on_depsgraph_update),
-                           (bpy.app.handlers.load_post, _on_load)):
+                           (bpy.app.handlers.load_post, _on_load),
+                           (bpy.app.handlers.undo_post, _on_undo),
+                           (bpy.app.handlers.redo_post, _on_undo)):
         if func in handlers:
             handlers.remove(func)
     _on_load()

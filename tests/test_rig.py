@@ -147,6 +147,33 @@ class RigWorkflowTests:
         self.assertEqual(proxy_obj.display_type, "TEXTURED")
         np.testing.assert_allclose(self.dc_colors(), rest, atol=1e-6)
 
+    def test_undo_back_into_painting_restarts_live_updates(self):
+        # Like undoing Done Painting: weight paint mode is back, the add-on's own state is not.
+        bpy.context.view_layer.objects.active = self.splat
+        self.assertEqual(bpy.ops.splat_rig.edit_weights(), {"FINISHED"})
+        live._painting.clear()
+        live._on_undo()
+        self.assertTrue(live.is_painting(self.splat))
+        self.assertIn(weight_view.VIEW_MODIFIER, self.splat.modifiers)
+        bpy.ops.splat_rig.finish_weights()
+
+    def test_undo_out_of_painting_cleans_up(self):
+        # Like undoing Paint Weights: object mode is back, but the add-on still thinks it paints.
+        bpy.context.view_layer.objects.active = self.splat
+        self.assertEqual(bpy.ops.splat_rig.edit_weights(), {"FINISHED"})
+        bpy.ops.object.mode_set(mode="OBJECT")
+        live._on_undo()
+        self.assertFalse(live.is_painting(self.splat))
+        self.assertNotIn(weight_view.VIEW_MODIFIER, self.splat.modifiers)
+
+    def test_leaving_paint_mode_without_done_painting(self):
+        bpy.context.view_layer.objects.active = self.splat
+        self.assertEqual(bpy.ops.splat_rig.edit_weights(), {"FINISHED"})
+        bpy.ops.object.mode_set(mode="OBJECT")  # e.g. Ctrl+Tab
+        live._follow_active_group()
+        self.assertFalse(live.is_painting(self.splat))
+        self.assertNotIn(weight_view.VIEW_MODIFIER, self.splat.modifiers)
+
     def test_finish_painting_returns_to_splat(self):
         proxy_obj = self.splat.splat_rig.proxy
         self.assertEqual(rig.splat_of_proxy(proxy_obj), self.splat)
