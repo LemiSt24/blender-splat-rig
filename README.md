@@ -12,7 +12,7 @@ rendered in Blender.*
 
 [![Tests](https://github.com/LemiSt24/blender-splat-rig/actions/workflows/tests.yml/badge.svg)](https://github.com/LemiSt24/blender-splat-rig/actions/workflows/tests.yml)
 
-> **Status:** first public version (0.1.0). Rigging and PLY export work for Blender's native
+> **Status:** early version (0.1.1). Rigging and PLY export work for Blender's native
 > splats (5.3+) and for KIRI 3DGS Render meshes (5.1+). See the [changelog](CHANGELOG.md).
 
 ## Goals
