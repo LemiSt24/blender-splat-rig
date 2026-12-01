@@ -5,6 +5,7 @@ import unittest
 
 import bpy
 import numpy as np
+from mathutils.bvhtree import BVHTree
 
 import helpers
 from splat_rig import proxy
@@ -73,6 +74,19 @@ class AdaptiveProxyTest(unittest.TestCase):
         self.assertAlmostEqual(radii[0], 0.03)  # a large splat keeps its own size
         self.assertAlmostEqual(radii[1], 0.004)  # small and dense: the minimum radius
         self.assertAlmostEqual(radii[100], 0.06)  # alone, no neighbours either: the 3x3x3 block
+
+    def test_too_small_radius_is_raised(self):
+        # A thin sheet like a butterfly wing. A radius finer than the voxels used to make it vanish.
+        u, v = np.meshgrid(np.arange(0.0, 1.0, 0.0075), np.arange(0.0, 1.0, 0.0075))
+        positions = np.column_stack([u.ravel(), v.ravel(), np.zeros(u.size)])
+        obj = helpers.make_kiri_points(positions, scale=(0.005, 0.005, 0.0005))
+        bpy.context.view_layer.update()
+        proxy_obj, islands = proxy.build_proxy(bpy.context, obj, radius=1e-5)
+        self.assertAlmostEqual(proxy_obj["splat_rig_radius"], proxy.min_radius(obj))
+        self.assertEqual(islands, 1)
+        tree = BVHTree.FromObject(proxy_obj, bpy.context.evaluated_depsgraph_get())
+        distances = np.array([tree.find_nearest(p)[3] for p in positions[::7]])
+        self.assertLess(distances.max(), 0.02)
 
 if __name__ == "__main__":
     unittest.main()

@@ -6,7 +6,8 @@ import bpy
 from bpy.props import BoolProperty, CollectionProperty, EnumProperty, StringProperty
 from bpy_extras.io_utils import ExportHelper, ImportHelper
 
-from . import autorig, export, importer, live, rig, weights
+from . import autorig, export, importer, live, rig
+from . import proxy as proxy_mod
 
 
 def _active_splat(context):
@@ -19,6 +20,16 @@ def _editable(operator, splat):
         return True
     operator.poll_message_set(rig.LINKED_MESSAGE)
     return False
+
+
+def _radius_note(context, splat):
+    """Message if the Proxy Radius setting is below what the proxy can use, else an empty string."""
+    wanted, smallest = splat.splat_rig.proxy_radius, proxy_mod.min_radius(splat)
+    if not wanted or wanted >= smallest:
+        return ""
+    unit = context.scene.unit_settings
+    text = bpy.utils.units.to_string(unit.system, "LENGTH", smallest * unit.scale_length, precision=2)
+    return f". Proxy Radius was raised to {text}, the smallest that works for this splat"
 
 
 def _splat_or_its_reference(context):
@@ -139,13 +150,19 @@ class SPLATRIG_OT_rig(bpy.types.Operator):
     def execute(self, context):
         splat = _active_splat(context)
         settings = splat.splat_rig
-        info = rig.rig_splat(context, splat, settings.armature, radius=settings.proxy_radius)
+        try:
+            info = rig.rig_splat(context, splat, settings.armature, radius=settings.proxy_radius)
+        except proxy_mod.EmptyProxyError as err:
+            self.report({"ERROR"}, str(err))
+            return {"CANCELLED"}
         msg = f"Rigged with {info['bones']} bones, proxy has {info['proxy_vertices']} vertices"
+        note = _radius_note(context, splat) if info["islands"] else ""  # only if the proxy was built from the splat
         if info["fallback_vertices"]:
             self.report({"WARNING"}, msg + f" in {info['islands']} parts; automatic weights missed "
-                f"{info['fallback_vertices']} vertices, they got distance based weights. Check them with Paint Weights")
+                f"{info['fallback_vertices']} vertices, they got distance based weights. Check them with Paint Weights"
+                + note)
         else:
-            self.report({"INFO"}, msg)
+            self.report({"INFO"}, msg + note)
         return {"FINISHED"}
 
 
@@ -198,8 +215,14 @@ class SPLATRIG_OT_export_autorig(bpy.types.Operator, ExportHelper):
         if not self.filepath.lower().endswith((".fbx", ".obj")):
             self.filepath += ".fbx"
         reference = splat.splat_rig.autorig_reference
+        note = ""
         if self.rebuild or reference is None:
-            reference = autorig.build_reference(context, splat, radius=splat.splat_rig.proxy_radius)
+            try:
+                reference = autorig.build_reference(context, splat, radius=splat.splat_rig.proxy_radius)
+            except proxy_mod.EmptyProxyError as err:
+                self.report({"ERROR"}, str(err))
+                return {"CANCELLED"}
+            note = _radius_note(context, splat)
         autorig.export_reference(context, reference, self.filepath, facing=self.facing)
         reference.hide_set(True)
         for obj in context.selected_objects:
@@ -207,7 +230,7 @@ class SPLATRIG_OT_export_autorig(bpy.types.Operator, ExportHelper):
         splat.select_set(True)
         context.view_layer.objects.active = splat
         self.report({"INFO"}, f"Exported {os.path.basename(self.filepath)}. Rig it, import the result, then use "
-                              "Rig with Auto-Rig Result")
+                              "Rig with Auto-Rig Result" + note)
         return {"FINISHED"}
 
 
@@ -224,7 +247,11 @@ class SPLATRIG_OT_edit_autorig(bpy.types.Operator):
         return splat is not None and not rig.is_rigged(splat)
 
     def execute(self, context):
-        autorig.edit_reference(context, _active_splat(context))
+        try:
+            autorig.edit_reference(context, _active_splat(context))
+        except proxy_mod.EmptyProxyError as err:
+            self.report({"ERROR"}, str(err))
+            return {"CANCELLED"}
         self.report({"INFO"}, "Separate touching limbs, then Export for Auto-Rigging with Rebuild Mesh off")
         return {"FINISHED"}
 
@@ -246,7 +273,11 @@ class SPLATRIG_OT_rig_autorig(bpy.types.Operator):
     def execute(self, context):
         splat = _active_splat(context)
         armature = splat.splat_rig.armature
-        mesh, error, size = autorig.align_result(context, splat, armature)
+        try:
+            mesh, error, size = autorig.align_result(context, splat, armature)
+        except proxy_mod.EmptyProxyError as err:
+            self.report({"ERROR"}, str(err))
+            return {"CANCELLED"}
         info = rig.rig_splat(context, splat, armature, proxy=mesh)
         msg = f"Rigged with {info['bones']} bones from {armature.name}; alignment error {error / size:.1%} of the height"
         self.report({"WARNING"} if error > 0.02 * size else {"INFO"}, msg)
@@ -337,7 +368,7 @@ class SPLATRIG_OT_finish_weights(bpy.types.Operator):
         if context.mode != "OBJECT":
             bpy.ops.object.mode_set(mode="OBJECT")
         live.stop(splat)
-        weights.compute_weights(splat)
+        live.sync(splat)
         for obj in context.selected_objects:
             obj.select_set(False)
         splat.splat_rig.proxy.hide_set(True)

@@ -4,8 +4,10 @@
 import math
 import unittest
 
+import bmesh
 import bpy
 import numpy as np
+from mathutils import Matrix, Vector
 
 import helpers
 import splat_rig
@@ -89,6 +91,45 @@ class RigWorkflowTests:
         live.flush()
         live.stop(self.splat)
         np.testing.assert_allclose(helpers.weight_of(self.splat.data, 1), 1.0, atol=1e-6)
+
+    def give_proxy_to(self, bone):
+        proxy_obj = self.splat.splat_rig.proxy
+        everything = list(range(len(proxy_obj.data.vertices)))
+        for group in proxy_obj.vertex_groups:
+            group.remove(everything)
+        proxy_obj.vertex_groups[bone].add(everything, 1.0, "REPLACE")
+        proxy_obj.data.update()
+        bpy.context.evaluated_depsgraph_get()
+        live.flush()
+
+    def test_weights_changed_outside_painting_reach_splat(self):
+        # E.g. weight paint mode entered on the proxy directly, or the vertex group tools in edit mode.
+        live.sync(self.splat)  # remembers the current proxy weights
+        self.give_proxy_to("lower")
+        np.testing.assert_allclose(helpers.weight_of(self.splat.data, 1), 1.0, atol=1e-6)
+        live._history.clear()  # like a file opened again: all splats are recomputed
+        self.give_proxy_to("upper")
+        np.testing.assert_allclose(helpers.weight_of(self.splat.data, 0), 1.0, atol=1e-6)
+
+    def test_geometry_added_to_proxy_is_mapped(self):
+        # E.g. a thin part the proxy missed, like an antenna: model it into the proxy, assign a bone.
+        proxy_obj = self.splat.splat_rig.proxy
+        tip = helpers.read(self.splat.data, "position", 3)[-1]
+        self.assertGreater(helpers.weight_of(self.splat.data, 1)[-1], 0.9)
+        bm = bmesh.new()
+        bm.from_mesh(proxy_obj.data)
+        first = len(bm.verts)
+        bmesh.ops.create_cube(bm, size=0.02, matrix=Matrix.Translation(Vector(tip)))
+        bm.to_mesh(proxy_obj.data)
+        bm.free()
+        added = list(range(first, len(proxy_obj.data.vertices)))
+        proxy_obj.vertex_groups["upper"].add(added, 1.0, "REPLACE")
+        proxy_obj.data.update()
+        bpy.context.evaluated_depsgraph_get()
+        live.flush()
+        self.assertGreater(helpers.weight_of(self.splat.data, 0)[-1], 0.99)
+        corners = helpers.read(self.splat.data, weights.corner_attribute(0)).astype(int)
+        self.assertIn(corners[-1], added)
 
     def test_blender_weight_tools_update_splat(self):
         before = helpers.weight_of(self.splat.data, 1).copy()
@@ -264,6 +305,29 @@ class KiriRigWorkflowTest(RigWorkflowTests, unittest.TestCase):
         positions = np.array([v.co[:] for v in data.vertices])
         self.assertEqual(len(positions), 8 * len(self.splat.data.vertices))
         np.testing.assert_allclose(positions.max(axis=0)[1], 1.0, atol=0.03)
+
+
+class ProxyRadiusTest(unittest.TestCase):
+    def setUp(self):
+        bpy.ops.wm.read_factory_settings(use_empty=True)
+        self.splat = helpers.make_row(layouts.NATIVE)  # 2 long, smallest radius 0.004
+        self.splat.splat_rig.armature = helpers.make_two_bone_armature()
+        bpy.context.view_layer.objects.active = self.splat
+        self.splat.select_set(True)
+
+    def test_note_when_radius_is_raised(self):
+        self.splat.splat_rig.proxy_radius = 0.001
+        note = splat_rig.operators._radius_note(bpy.context, self.splat)
+        self.assertIn("raised to 4", note)
+        self.splat.splat_rig.proxy_radius = 0.04
+        self.assertEqual(splat_rig.operators._radius_note(bpy.context, self.splat), "")
+
+    def test_empty_proxy_is_reported(self):
+        # The row's splats are 5 cm apart: spheres of 4 mm leave no volume.
+        self.splat.splat_rig.proxy_radius = 0.001
+        with self.assertRaisesRegex(RuntimeError, "proxy came out empty"):
+            bpy.ops.splat_rig.rig()
+        self.assertFalse(rig.is_rigged(self.splat))
 
 
 if __name__ == "__main__":

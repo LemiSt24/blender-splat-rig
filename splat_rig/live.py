@@ -1,11 +1,14 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Update splat weights while the proxy is weight painted.
+"""Keep splats in sync with their proxy, and show weights while painting.
 
-A depsgraph handler notices changes to the proxy of every splat in painting
-mode and schedules a recompute after a short delay, so a brush stroke with
-many updates triggers only a few recomputes. While painting, the splats show
-the weights of the bone being painted (weight_view.py); a timer follows the
-proxy's active group, which changes without a depsgraph update.
+A depsgraph handler notices changes to the proxy mesh of every rigged splat,
+however they were made (weight brush, Weights menu, edit mode, Python), and
+schedules a sync after a short delay, so a brush stroke with many updates
+triggers only a few. A sync remaps the splats if the proxy's shape changed
+and otherwise recomputes the splats on the changed part of the proxy.
+While painting, the splats show the weights of the bone being painted
+(weight_view.py); a timer follows the proxy's active group, which changes
+without a depsgraph update.
 """
 
 import bpy
@@ -16,24 +19,25 @@ from .proxy import deform_bones
 
 DELAY = 0.15
 FOLLOW_INTERVAL = 0.2
-_painting = {}  # splat name -> proxy weights of the last update (or None)
-_pending = set()
+HISTORY = 8  # proxy weight states kept per splat, so a sync after undo can still be incremental
+_painting = set()  # names of the splats whose proxy is weight painted
+_pending = set()  # names of the splats whose proxy changed since their last sync
+_history = {}  # splat name -> {weights fingerprint: dense proxy weights}
 _overlay = {}  # 3D view space -> its weight paint opacity before Show Weights on Splats
 _display = {}  # proxy name -> its display type before Show Weights on Splats
 
 
 def start(splat):
-    # Remember the current proxy weights, so the first stroke only updates what it touched.
-    settings = splat.splat_rig
-    _painting[splat.name] = weights.proxy_weights(settings.proxy, deform_bones(settings.armature))
+    # Also remembers the current proxy weights, so the first stroke only updates what it touched.
+    sync(splat)
+    _painting.add(splat.name)
     set_show_weights(splat)
     if not bpy.app.timers.is_registered(_follow_active_group):
         bpy.app.timers.register(_follow_active_group, first_interval=FOLLOW_INTERVAL)
 
 
 def stop(splat):
-    _painting.pop(splat.name, None)
-    _pending.discard(splat.name)
+    _painting.discard(splat.name)
     _show_on_proxy(splat)
 
 
@@ -93,7 +97,7 @@ def _follow_active_group():
                 flush()
                 stop(splat)
             else:
-                _painting.pop(name, None)
+                _painting.discard(name)
             continue
         weight_view.update(splat)
     return FOLLOW_INTERVAL if _painting else None
@@ -103,13 +107,51 @@ def is_painting(splat):
     return splat.name in _painting
 
 
+def _remember(splat, dense, bones):
+    states = _history.setdefault(splat.name, {})
+    states[weights.weights_key(dense, bones)] = dense
+    while len(states) > HISTORY:
+        del states[next(iter(states))]
+
+
+def sync(splat):
+    """Bring the splat's mapping and weights up to date with its proxy, however the proxy was changed.
+
+    If the proxy's vertices, faces or placement changed, every splat is
+    mapped again. If only weights changed, the splats on the changed part of
+    the proxy are recomputed, compared to the proxy weights the splat was
+    last computed from; if those are unknown (e.g. right after loading a
+    file), all splats are.
+    """
+    from .rig import is_editable, is_rigged
+
+    settings = splat.splat_rig
+    proxy = settings.proxy
+    if proxy is None or settings.armature is None or not is_rigged(splat) or not is_editable(splat):
+        return
+    if proxy.mode == "EDIT":
+        return  # edits reach the mesh when edit mode ends, which updates the proxy again
+    bones = deform_bones(settings.armature)
+    previous = None
+    if splat.get(weights.SHAPE_KEY) != weights.shape_key(splat, proxy):
+        weights.compute_mapping(bpy.context, splat, proxy)
+    else:
+        dense = weights.proxy_weights(proxy, bones)
+        stored = splat.get(weights.WEIGHTS_KEY)
+        if stored == weights.weights_key(dense, bones):
+            _remember(splat, dense, bones)
+            return
+        previous = _history.get(splat.name, {}).get(stored)
+    _remember(splat, weights.compute_weights(splat, previous=previous), bones)
+
+
 def flush():
-    """Recompute all pending splats now (used by tests and when painting ends)."""
+    """Sync all pending splats now (used by tests and when painting ends)."""
     for name in list(_pending):
         _pending.discard(name)
         splat = bpy.data.objects.get(name)
-        if name in _painting and splat is not None and splat.splat_rig.proxy is not None:
-            _painting[name] = weights.compute_weights(splat, previous=_painting[name])
+        if splat is not None:
+            sync(splat)
 
 
 def _run():
@@ -119,18 +161,15 @@ def _run():
 
 @persistent
 def _on_depsgraph_update(scene, depsgraph):
-    if not _painting:
+    meshes = {u.id.original for u in depsgraph.updates if isinstance(u.id, bpy.types.Mesh)}
+    if not meshes:
         return
-    changed = {u.id.original for u in depsgraph.updates if u.is_updated_geometry}
-    for name in list(_painting):
-        splat = bpy.data.objects.get(name)
-        proxy = splat.splat_rig.proxy if splat is not None else None
-        if proxy is None:
-            _painting.pop(name, None)
-            continue
-        if (proxy in changed or proxy.data in changed) and name not in _pending:
-            _pending.add(name)
-            bpy.app.timers.register(_run, first_interval=DELAY)
+    for obj in bpy.data.objects:
+        proxy = obj.splat_rig.proxy
+        if proxy is not None and proxy.data in meshes:
+            _pending.add(obj.name)
+    if _pending and not bpy.app.timers.is_registered(_run):
+        bpy.app.timers.register(_run, first_interval=DELAY)
 
 
 def _painted_splat():
@@ -159,8 +198,7 @@ def _on_undo(*_args):
         if is_painting(obj) or weight_view.VIEW_MODIFIER in obj.modifiers:
             stop(obj)
     if painted is not None:
-        _pending.discard(painted.name)
-        _painting.pop(painted.name, None)
+        _painting.discard(painted.name)
         start(painted)
 
 
@@ -168,6 +206,7 @@ def _on_undo(*_args):
 def _on_load(*_args):
     _painting.clear()
     _pending.clear()
+    _history.clear()
     _overlay.clear()
     _display.clear()
 

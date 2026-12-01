@@ -7,7 +7,13 @@ barycentric blend of the corner weights; only the INFLUENCES strongest bones
 are kept and normalized. Corners contribute their INFLUENCES strongest bones
 too, so every splat has at most 12 candidates and the cost does not grow
 with the number of bones. This runs in NumPy, in chunks.
+
+The splat remembers fingerprints of the proxy shape its mapping was made
+for and of the proxy weights its weights come from, so live.py can tell
+when the proxy was changed by any means and what has to be redone.
 """
+
+import hashlib
 
 import bpy
 import numpy as np
@@ -18,6 +24,8 @@ from .proxy import REST_ATTRIBUTE, deform_bones
 from .skinning import EPSILON, INFLUENCES, bone_attribute, weight_attribute
 
 CHUNK = 1 << 16
+SHAPE_KEY = "splat_rig_proxy_shape"  # fingerprint of the proxy shape the mapping was made for
+WEIGHTS_KEY = "splat_rig_proxy_weights"  # fingerprint of the proxy weights the splat weights come from
 CANDIDATES = 3 * INFLUENCES
 _EARLIER = np.tril(np.ones((CANDIDATES, CANDIDATES), dtype=bool), -1)  # [j, m]: m comes before j
 
@@ -33,6 +41,31 @@ def factor_attribute(k):
 def all_attributes():
     return ([bone_attribute(k) for k in range(INFLUENCES)] + [weight_attribute(k) for k in range(INFLUENCES)]
             + [corner_attribute(k) for k in range(3)] + [factor_attribute(k) for k in range(3)])
+
+
+def _digest(*arrays):
+    h = hashlib.sha1()
+    for array in arrays:
+        h.update(np.ascontiguousarray(array).tobytes())
+    return h.hexdigest()
+
+
+def shape_key(splat, proxy):
+    """Fingerprint of what the mapping depends on: the proxy's rest shape, its faces and its placement."""
+    mesh = proxy.data
+    co = np.empty(len(mesh.vertices) * 3, dtype=np.float32)
+    mesh.vertices.foreach_get("co", co)
+    corners = np.empty(len(mesh.loops), dtype=np.int32)
+    mesh.loops.foreach_get("vertex_index", corners)
+    starts = np.empty(len(mesh.polygons), dtype=np.int32)
+    mesh.polygons.foreach_get("loop_start", starts)
+    placement = np.round(np.array(splat.matrix_world.inverted() @ proxy.matrix_world), 6)
+    return _digest(co, corners, starts, placement)
+
+
+def weights_key(dense, bones):
+    """Fingerprint of the proxy weights (from ``proxy_weights``) for these bones."""
+    return _digest(dense, np.frombuffer("\n".join(bones).encode(), dtype=np.uint8))
 
 
 def build_mapping_group(name):
@@ -141,6 +174,7 @@ def compute_mapping(context, splat, proxy):
         bpy.data.node_groups.remove(tree)
     for name, values in mapping.items():
         _write(splat.data, name, "INT" if values.dtype == np.int32 else "FLOAT", values)
+    splat[SHAPE_KEY] = shape_key(splat, proxy)
 
 
 def proxy_weights(proxy, bones):
@@ -219,6 +253,7 @@ def compute_weights(splat, previous=None):
         changed_vertices = np.any(dense != previous, axis=1)
         selected = np.nonzero(changed_vertices[corners].any(axis=1))[0]
         if len(selected) == 0:
+            splat[WEIGHTS_KEY] = weights_key(dense, bones)
             return dense
         index = np.column_stack([_read(attributes, bone_attribute(k), np.int32) for k in range(INFLUENCES)])
         weight = np.column_stack([_read(attributes, weight_attribute(k), np.float32) for k in range(INFLUENCES)])
@@ -245,6 +280,7 @@ def compute_weights(splat, previous=None):
     for k in range(INFLUENCES):
         _write(splat.data, bone_attribute(k), "INT", np.ascontiguousarray(index[:, k]))
         _write(splat.data, weight_attribute(k), "FLOAT", np.ascontiguousarray(weight[:, k]))
+    splat[WEIGHTS_KEY] = weights_key(dense, bones)
     return dense
 
 
@@ -253,3 +289,6 @@ def remove_attributes(splat):
     for name in all_attributes():
         if name in attributes:
             attributes.remove(attributes[name])
+    for key in (SHAPE_KEY, WEIGHTS_KEY):
+        if key in splat:
+            del splat[key]

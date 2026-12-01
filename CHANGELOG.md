@@ -4,6 +4,24 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- The proxy can be edited like any mesh, e.g. to add thin parts it missed such as antennae:
+  after leaving edit mode the splats are mapped to the new shape automatically.
+
+### Fixed
+
+- Weights changed on the proxy outside of Paint Weights (weight paint mode entered on the proxy
+  directly, the Weights menu, vertex groups in edit mode) now reach the splats too; before, the
+  splats kept their old weights and tore apart when posed. Such files are repaired by the next
+  change to the proxy.
+- A Proxy Radius below 0.2% of the object size is raised to it, with a note in the report; smaller
+  values left thin parts such as wings out of the proxy or built no proxy at all.
+- If the proxy comes out empty (splats too far apart for the Proxy Radius), Rig Splat and the
+  auto-rig operators report it instead of failing with a Python error.
+
 ## [0.1.0] - 2026-12-01
 
 First public version.

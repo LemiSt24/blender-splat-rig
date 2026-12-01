@@ -111,6 +111,12 @@ the *Blur* brush or *Weights > Smooth* for softer transitions, *Weights > Limit 
 bones per area, *Weights > Normalize All* and the rest of the *Weights* menu. Each splat uses its
 four strongest bones in any case.
 
+You can also change the proxy's shape: unhide it, edit it in edit mode and give new parts weights
+(e.g. select them, pick a vertex group and click *Assign*). This helps with thin parts the proxy
+missed, such as antennae, which otherwise follow the nearest part of the proxy. When you leave edit
+mode, every splat is mapped to the nearest face of the new shape; on large splats this takes a few
+seconds.
+
 ![Weight painting with the weights shown on the splats](docs/images/04-paint.png)
 
 If automatic weights fail for parts of the proxy (thin or sparse scans), those vertices get
@@ -121,7 +127,8 @@ are cut, small holes are closed and the surface is smoothed, so the result is on
 and limbs close to the body stay separate. *Proxy Radius* caps the sphere size: two spheres
 together close a gap of twice the radius, so lower it for dense scans whose limbs still stick to
 the body (e.g. to 0.4% of the height, which keeps a 1.5 cm gap open on a 1.7 m figure), and
-raise it for sparse scans with holes.
+raise it for sparse scans with holes. Values below 0.2% of the object size are raised to it,
+because finer spheres than that leave thin parts out.
 
 ### 5. Export
 

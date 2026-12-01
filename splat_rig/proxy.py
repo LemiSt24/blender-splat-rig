@@ -51,8 +51,17 @@ SMOOTHING = 6  # iterations of the SDF mean filter
 ADAPTIVITY = 0.3  # Grid to Mesh: fewer faces in flat areas, keeps decimation fast
 
 
+class EmptyProxyError(ValueError):
+    pass
+
+
 def default_radius(splat):
     return MAX_RADIUS * max(splat.dimensions)
+
+
+def min_radius(splat):
+    """Smallest usable radius: below it the spheres are finer than the voxels and thin parts vanish."""
+    return MIN_RADIUS * max(splat.dimensions)
 
 
 def neighbourhood_counts(positions, size):
@@ -288,13 +297,19 @@ def _remove_small_islands(mesh):
 def build_proxy(context, splat, radius=None):
     """Create a closed proxy mesh object for ``splat``.
 
-    ``radius`` caps the sphere radius (default: 1% of the object size).
-    Returns (proxy_object, island_count). Several islands are fine (e.g. a
+    ``radius`` caps the sphere radius (default: 1% of the object size); it
+    is raised to ``min_radius`` if smaller, the radius used is stored on the
+    proxy. Returns (proxy_object, island_count). Several islands are fine (e.g. a
     hand held away from the body); a larger radius would merge them, but also
     glue limbs together, so the radius is never grown automatically.
     """
-    radius = radius or default_radius(splat)
+    radius = max(radius or default_radius(splat), min_radius(splat))
     mesh = _volume_mesh(context, splat, radius)
+    if len(mesh.vertices) == 0:
+        # E.g. a sparse scan: spheres of this size do not touch, so no volume is left after the cleanup.
+        bpy.data.meshes.remove(mesh)
+        raise EmptyProxyError("The proxy came out empty, the splats are too far apart for this Proxy Radius; "
+                              "raise it")
     islands = _remove_small_islands(mesh)
 
     mesh.name = f"{splat.name} Proxy"
